@@ -1,171 +1,192 @@
-# PFIB-SEM 3D Segmentation & Synthetic Microstructure Pipeline
+# Éponge: slice-aware segmentation of pFIB-SEM catalyst layers
 
-This repository contains a full pipeline for **synthetic microstructure generation**, **2D/3D PFIB-SEM image preprocessing**, **UNet-based segmentation**, and **evaluation/visualization utilities**. 
----
+MCDS Capstone 2026, Carnegie Mellon University · Mentor: Roby Gauthier
 
-## 🌳 Project Structure
-```
-.
-├── checkpoints/             # Stores trained model weights & checkpoints
-│
-├── data/                    # All datasets used in the project
-│   ├── model-recon-output/  # Model-based reconstructed volume outputs
-│   ├── model-seg-output/    # Model-predicted segmentation masks
-│   ├── paper-seg-output/    # Reproduced segmentation from original paper
-│   ├── pFIB-real-data/      # Real experimental PFIB-SEM images
-│   └── synthetic-train-test/# Synthetic training/testing dataset
-│
-├── model/                   # Core UNet model + training pipeline
-│   ├── dataset.py
-│   ├── transforms.py
-│   └── unet.py
-│
-├── scripts/                 # High-level bash scripts
-│   ├── crop.sh              # Crop real stacks before preprocessing
-│   ├── start_training.sh    # Launch model training end-to-end
-│   └── validate_model.sh    # Run inference + evaluation on validation data
-│
-├── puma-synthetic-gen/      # Synthetic dataset generator (has its own README)
-│
-├── requirements.txt         # Python dependency list (pip)
-│
-└── utils/                   # Core utilities for preprocessing & evaluation
-    ├── convert_mesh.py
-    ├── crop_real_stack.py
-    ├── cropping.py
-    ├── eval_porosity.py
-    ├── eval_obj_porosity.py
-    ├── eval_pore_distribution.py
-    ├── process_filename.py
-    ├── reproduce.py
-    ├── resize_pngs.py
-    ├── test_model.py
-    ├── tif_to_png.py
-    └── visualize.py
-```
----
+Éponge turns plasma-FIB-SEM image stacks of iridium-oxide catalyst layers (the anodes of PEM water
+electrolysers) into **pore / solid / outside-the-layer** maps and physical numbers: porosity, pore sizes,
+connectivity and tortuosity, each with an uncertainty range. It ships as a Python library with a
+command-line tool and as a website that runs the model entirely in your browser.
 
-## 🔧 Utilities (utils/ folder)
+<p align="center">
+  <img src="docs/figures/segmentation_examples.png" width="760" alt="Held-out test slices from the three stacks and the pores found by MillNet-SA2">
+</p>
 
-The `utils/` directory contains helper scripts used throughout the workflow:
+## Highlights
 
-| Script | Description |
-|--------|-------------|
-| `train.py` | Main training script for UNet / other models |
-| `test_model.py` | Run inference on a folder of images |
-| `eval_porosity.py` | Compute porosity statistics per-slice & volume |
-| `eval_pore_distribution.py` | Analyze pore-size distribution |
-| `visualize.py` | Interactive viewer for 3D stacks with a slice slider |
-| `convert_mesh.py` | Convert mesh → voxel → PNG pipeline for synthetic generation |
-| `reproduce.py` | Reproduce paper segmentation results for quality evaluation |
-| `process_filename.py` | Normalizes naming patterns for image stacks |
-| `crop_real_stack.py` | Crop real PFIB stacks into smaller training tiles |
-| `cropping.py` | Shared helper functions for cropping tasks |
-| `resize_pngs.py` | Resize image folders while maintaining structure |
-| `tif_to_png.py` | Convert .tif stacks into numbered .png slices |
+| | |
+|---|---|
+| **Benchmark** | 352 hand-labelled slices from three stacks (compressed, uncompressed, pristine), four annotators, two review rounds, Fleiss' κ 0.969–0.995 |
+| **Model** | **MillNet-SA2**, 2.6 M parameters, **0.935 ± 0.001 mIoU** (3 seeds) against 0.919 for nnU-Net 2D at the same training budget |
+| **Significance** | Better than nnU-Net on uncompressed and pristine for every seed (paired-bootstrap CI excludes zero), tied on compressed |
+| **Digital twin** | Synthetic stacks with exact masks: MillNet-SA2 reaches **0.930 pore IoU** against exact truth (U-Net 0.883, Otsu 0.782) |
+| **New acquisitions** | Fine-tuning on **2 labelled slices** reaches 0.913 mIoU on an unseen stack, 5 slices reach 0.937 |
+| **External data** | On the public FIB-SEM benchmark of Röding et al. (2021): 0.797 mIoU, level with the published CNN |
+| **Deployment** | Static website, model runs on the visitor's GPU with TensorFlow.js, images never leave the computer |
 
----
+Full results and the method are in the final report; [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) lists every
+number with the run that produced it.
 
-## ▶️ Quick Start
+## System architecture
 
-### 1. Install dependencies (recommended: fresh conda env)
+The system has a **research pipeline**, which turns raw stacks into a benchmark and a trained model, and a
+**delivery pipeline**, which puts that model in front of users. Both share one model zoo and one evaluation module,
+so every number in the report and on the website comes from the same code.
 
-```
-conda create -n pfib_sem python=3.10
-conda activate pfib_sem
-pip install -r requirements.txt
-
+```mermaid
+flowchart LR
+    subgraph R["Research pipeline"]
+        direction LR
+        RAW[("Raw pFIB-SEM<br/>stacks (3)")] --> ANN["Annotation<br/>napari, 4 annotators,<br/>2 review rounds"]
+        ANN --> BEN[("Benchmark<br/>352 slices + fixed split")]
+        BEN --> TRN["Training<br/>model zoo, one loader,<br/>one loss, one budget"]
+        TRN --> EVL["Evaluation<br/>validation for selection,<br/>test scored once"]
+        BEN -. hand masks .-> TWIN["Digital twin<br/>SliceGAN structure +<br/>physics + GAN look"]
+        TWIN --> TV[("Twin volumes<br/>+ exact masks")]
+        TV -. exact-truth test .-> EVL
+    end
+    subgraph D["Delivery pipeline"]
+        direction TB
+        W[("Selected<br/>weights")] --> EXP["Export<br/>ONNX, TF.js float16"]
+        EXP --> LIB["Python library + CLI<br/>researchers"]
+        EXP --> WEB["Website<br/>runs in the browser"]
+    end
+    EVL --> W
 ```
 
-If `scikit-umfpack` fails to build on macOS, install it with a native file:
-```
-cat > nativefile.ini <<'EOF'
-[properties]
-umfpack-libdir = '/opt/anaconda3/envs/pfib_sem/lib'
-umfpack-includedir = '/opt/anaconda3/envs/pfib_sem/include/suitesparse'
-EOF
+### Who uses what
 
-export CPPFLAGS="-I/opt/anaconda3/envs/pfib_sem/include/suitesparse"
-export CFLAGS="-Wno-error=int-conversion"
-export LDFLAGS="-L/opt/anaconda3/envs/pfib_sem/lib"
-
-python -m pip install --no-build-isolation \
-  -Csetup-args=--native-file=$(pwd)/nativefile.ini \
-  "scikit-umfpack==0.4.2"
-```
----
-
-## 📊 Data Preparation
-
-### 1. Cropping real PFIB stacks
-
-Use the helper script:
-```
-bash scripts/crop.sh
+```mermaid
+flowchart LR
+    U1["Electrode and materials<br/>researchers"] -- "TIFF stack, pixel size" --> SYS
+    SYS -- "masks, metrics.json,<br/>figures, 3D mesh" --> U1
+    U2["Imaging and ML<br/>researchers"] -- "new model, config" --> SYS
+    SYS -- "benchmark, split,<br/>scores, twin volumes" --> U2
+    U3["Occasional users"] -- "slice or stack<br/>(stays in the browser)" --> SYS
+    SYS -- "overlay, numbers, JSON" --> U3
+    MIC["pFIB-SEM microscope"] -. "raw stacks" .-> SYS
+    SYS(["Éponge<br/>library · CLI · website<br/>benchmark · digital twin"])
 ```
 
-### 2. Synthetic data  
-Located in `puma-synthetic-gen/` → includes mesh conversion, lightening, PNG export, and mask generation.  
-*(Has its own README; not documented here.)*
+### The model: MillNet-SA2
 
----
+MillNet-SA2 labels the centre slice of a 7-slice window. Its design follows three properties of the data:
+material seen through a pore slides by about a pixel per slice while the cut surface stays still (slice context),
+brightness drifts between frames (frame context), and "inside the layer" is a smoother decision than
+"pore or solid" (factorised head).
 
-## ⚙️ Model Training
+```mermaid
+flowchart LR
+    IN["7 slices<br/>z−3 … z+3"] --> BANK["Shifted-slice bank<br/>+ learned slide field<br/>→ 38 channels"]
+    BANK --> ENC["Residual U-Net encoder<br/>24 → 48 → 96 → 128"]
+    ENC --> AX["Axial attention<br/>rows, then columns"]
+    AX --> DEC["Decoder with<br/>skip connections"]
+    DEC --> HEAD["Factorised head<br/>P(outside), P(pore | inside)"]
+    HEAD --> OUT["pore / solid / outside"]
+    Q["Frame statistics<br/>16 grey-level quantiles"] -- "FiLM: scale + shift" --> ENC
+    Q -- "FiLM: scale + shift" --> AX
+    ENC -. skips .-> DEC
 ```
-bash scripts/start_training.sh
+
+The ablation in the report shows that the **frame statistics** carry most of the gain (removing them costs
+1.7 mIoU points, 3–5 on the uncompressed stack), and that the neighbouring slices sharpen pore boundaries
+(pore IoU 0.890 → 0.898). Every setting needed to rebuild the model is in Appendix Table 20 of the report and in
+[`eponge/src/eponge/models/zoo.py`](eponge/src/eponge/models/zoo.py).
+
+### Digital twin
+
+```mermaid
+flowchart LR
+    M[("Hand masks<br/>training slices")] --> SG["SliceGAN<br/>3D pore–solid volumes"]
+    SG --> PH["Physics<br/>viewing ray behind the cut,<br/>shine-through dims with depth"]
+    PH --> GAN["Conditional GAN<br/>microscope appearance"]
+    GAN --> IMG["Realistic images"]
+    SG --> MASK["Exact masks"]
 ```
 
-or directly:
+Because the structure is generated first and the image is rendered from it, every pixel's true class is known.
+
+## Quick start
 
 ```bash
-python utils/train.py \
-  --img_dir <path_to_lightened_png_slices> \
-  --mask_dir <path_to_binary_mask_png_slices> \
-  --out checkpoints/
-```
-You may provide custom parameters if needed
+pip install -e "eponge[export,viz3d,dev]"        # Python ≥ 3.10
 
----
-
-## 📈 Validation
-
-```
-bash scripts/validate_model.sh
+eponge analyze slice.png --out results/          # one image
+eponge analyze stack.tif --out results/          # a multi-page TIFF: 3D metrics and a 3D view
 ```
 
-Or manually:
+```python
+import eponge
+
+res = eponge.analyze_file("stack.tif", pixel_nm=6.0)
+print(res.metrics["porosity"], res.uncertainty)
+res.save("results/")
+```
+
+The website needs no installation: see [docs/WEBSITE.md](docs/WEBSITE.md) to run it locally or deploy it.
+
+## Reproducing the results
+
+The data lives next to the repository (it is not in git): `final_dataset/{comp,uncomp,pristine}` with
+`images.tif`, `masks/` and `split.json`. The split is the same for every stack: training 0–83, validation 87–97,
+test 101–117.
+
 ```bash
-python utils/test_model.py \
-  --ckpt checkpoints/unet_best.pt \
-  --img_dir <path_to_input_images> \
-  --out_dir <path_to_save_predictions>
+# headline model, one seed (≈ 2.2 h on an Apple M4)
+python eponge/scripts/train_final.py --arch millnet --k 3 --learned-slide --slide-max 1.5 --slide-reg 0.05 \
+    --iters 7500 --bs 6 --crop 512 --seed 0 --out runs/final_models/millnet_sa2_long_k3_s0
+
+# every model and baseline on the test slices, then the tables in the report
+python eponge/scripts/eval_final.py
+python eponge/scripts/report_final.py
 ```
 
----
+[eponge/scripts/README.md](eponge/scripts/README.md) groups every script by what it reproduces.
 
-## 📊 Evaluation
+## Repository layout
 
-### Porosity
+| Path | Contents |
+|---|---|
+| [`eponge/`](eponge/) | The library: data and preprocessing, model zoo, training, inference with uncertainty, metrics, 3D meshes, figures, CLI and tests |
+| [`eponge/scripts/`](eponge/scripts/) | Experiment scripts behind every table and figure in the report |
+| [`webapp/`](webapp/) | The website (static HTML, TensorFlow.js, three.js) |
+| [`pore_pipeline/`](pore_pipeline/) | Classical segmentation pipeline and the team's 2.5D U-Net |
+| [`docs/`](docs/) | Library, website and digital-twin guides, and the full results log |
+| `runs/` | Training summaries and logs for the reported models |
+| `model/`, `utils/`, `scripts/`, `puma-synthetic-gen/` | Spring-semester synthetic-data pipeline ([docs/LEGACY_README.md](docs/LEGACY_README.md)) |
+
+## Documentation
+
+| Document | Read it for |
+|---|---|
+| [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) | Every final result, with the run behind it |
+| [docs/LIBRARY.md](docs/LIBRARY.md) | Python API, CLI, metrics and figures |
+| [docs/WEBSITE.md](docs/WEBSITE.md) | Using, running and deploying the website |
+| [docs/DIGITAL_TWIN.md](docs/DIGITAL_TWIN.md), [docs/DIGITAL_TWIN_SETUP.md](docs/DIGITAL_TWIN_SETUP.md) | How the twin is built, calibrated and used |
+| [eponge/README.md](eponge/README.md) | Package overview and conventions |
+
+## Development
+
 ```bash
-python utils/eval_porosity.py data/model_segmented/
+pip install -e "eponge[dev]"
+cd eponge
+ruff check . && ruff format --check .            # lint and formatting
+pytest -q                                        # unit tests
 ```
 
-### Pore size distribution
-```bash
-python utils/eval_pore_distribution.py --mesh <path_to_mesh.obj> --axis z --n_slices 150
-```
+## Team
 
----
+| | Led |
+|---|---|
+| **Aaditya Vikram** | MillNet-SA2 architecture, baselines and ablations |
+| **Dhruv Garodia** | Generalisation to unseen acquisitions, the classical pipeline and the 2.5D U-Net |
+| **Yunzhi Lu** | Porosity calibration and reproducibility checks |
+| **Hou Kin Wan** | Digital twin and synthetic stacks |
 
-## 🧩 Model Checkpoints
+All four of us annotated the benchmark and cross-checked each other's slices, and every result was reviewed by
+at least one other teammate before it went into the report. Weekly check-ins with our mentor and a shared results
+log kept the four lines of work aligned, and the results agree across them: two of us trained the same baseline
+independently, with separate code, and got the same score (0.915 and 0.916 mIoU).
 
-All trained models are saved inside:
-
-```
-
-checkpoints/
-best_model.pth
-last_epoch.pth
-...
-
-```
+We thank Roby Gauthier for his guidance throughout both semesters, the MCDS program and the Language
+Technologies Institute, Ferner et al. (2024) for the acquisitions behind the benchmark, and Röding et al. (2021)
+for releasing their data openly.
