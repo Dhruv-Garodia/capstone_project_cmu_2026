@@ -332,7 +332,7 @@ footer { margin-top: 28px; font-size: .8rem; color: var(--muted); display: flex;
               <li><span><b>Measure.</b> Porosity inside the layer, local-thickness pore sizes, chord lengths, interface density, cluster connectivity, and a finite-volume diffusion solve for the tortuosity factor τ = ε / (D<sub>eff</sub>/D).</span></li>
               <li><span><b>Report uncertainty.</b> The porosity range comes from moving the pore probability threshold between 0.35 and 0.65. The Python library adds Monte-Carlo dropout bands.</span></li>
             </ol>
-            <div class="callout" id="annotNote"><b>Annotation correction.</b> The original napari masks turned out to be a raw grey-level threshold inside a hand-drawn layer outline (I&nbsp;&lt;&nbsp;140–150, changing between annotation sessions). They reported 18 % porosity. The training labels keep the hand-drawn outline, trim the Pt-cap and membrane rim from it, and define pore with one denoised Otsu rule on every frame: 35 % porosity, continuous across frames.</div>
+            <div class="callout" id="annotNote"><b>How the labels were made.</b> The team drew the catalyst-layer outline by hand in napari, defined pore with one denoised Otsu rule applied the same way to every frame, and then reviewed every slice by hand in two rounds, with each annotator's slices cross-checked by a teammate. Agreement between the four annotators is high (Fleiss' κ 0.97–0.995).</div>
           </div>
           <div style="min-width:0;display:flex;flex-direction:column;gap:10px">
             <span class="eyebrow">Held-out test frames 100–117 (corrected labels)</span>

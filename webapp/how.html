@@ -228,56 +228,10 @@ table.acq td { padding: 3px 0; border-bottom: 1px solid var(--line); } table.acq
   </section>
   <section class="card arch" aria-labelledby="archh">
     <span class="eyebrow">Model architecture</span>
-    <h2 id="archh" style="margin:4px 0 10px">From MillNet to ZAF-UNet: where the slices meet</h2>
+    <h2 id="archh" style="margin:4px 0 10px">MillNet-SA2: whole-frame context and seven slices</h2>
     <figure>
-      <svg viewBox="0 0 1100 470" role="img" aria-label="MillNet stacks the 7 slices as input channels into one network trained from scratch. ZAF-UNet encodes each slice separately with a shared ImageNet-pretrained encoder and fuses the slices with z-attention at four scales before a U-Net decoder." style="width:100%;height:auto;color:var(--ink)">
-        <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
-        <g font-family="IBM Plex Sans, system-ui, sans-serif" font-size="12" fill="currentColor">
-          <!-- MillNet (before) -->
-          <text x="20" y="26" font-size="13" font-weight="600">BEFORE · MillNet (2.5 M, from scratch)</text>
-          <g fill="none" stroke="currentColor" stroke-opacity=".55">
-            <rect x="20" y="48" width="70" height="80" rx="4"/><rect x="26" y="54" width="70" height="80" rx="4"/><rect x="32" y="60" width="70" height="80" rx="4"/>
-          </g>
-          <text x="67" y="160" text-anchor="middle">7 slices</text>
-          <line x1="108" y1="100" x2="158" y2="100" stroke="currentColor" marker-end="url(#ah)"/>
-          <text x="134" y="84" text-anchor="middle" font-size="11">as 7 channels</text>
-          <rect x="160" y="66" width="150" height="68" rx="6" fill="none" stroke="currentColor"/>
-          <text x="235" y="96" text-anchor="middle">shift / difference</text><text x="235" y="113" text-anchor="middle">features (±1 px)</text>
-          <line x1="310" y1="100" x2="358" y2="100" stroke="currentColor" marker-end="url(#ah)"/>
-          <rect x="360" y="66" width="230" height="68" rx="6" fill="none" stroke="currentColor"/>
-          <text x="475" y="96" text-anchor="middle">one U-Net, slices already</text><text x="475" y="113" text-anchor="middle">mixed at the first layer</text>
-          <line x1="590" y1="100" x2="638" y2="100" stroke="currentColor" marker-end="url(#ah)"/>
-          <rect x="640" y="76" width="130" height="48" rx="6" fill="none" stroke="currentColor"/>
-          <text x="705" y="105" text-anchor="middle">pore / solid / out</text>
-          <line x1="20" y1="190" x2="1080" y2="190" stroke="currentColor" stroke-opacity=".25" stroke-dasharray="4 4"/>
-          <!-- ZAF-UNet (after) -->
-          <text x="20" y="222" font-size="13" font-weight="600">AFTER · ZAF-UNet (25.9 M, ImageNet-pretrained encoder)</text>
-          <g fill="none" stroke="currentColor" stroke-opacity=".55">
-            <rect x="20" y="246" width="56" height="34" rx="3"/><rect x="20" y="288" width="56" height="34" rx="3"/><rect x="20" y="330" width="56" height="34" rx="3"/>
-            <rect x="20" y="372" width="56" height="34" rx="3"/>
-          </g>
-          <text x="48" y="268" text-anchor="middle" font-size="11">z−3</text><text x="48" y="310" text-anchor="middle" font-size="11">…</text>
-          <text x="48" y="352" text-anchor="middle" font-size="11" font-weight="600">z (centre)</text><text x="48" y="394" text-anchor="middle" font-size="11">z+3</text>
-          <g stroke="currentColor"><line x1="76" y1="263" x2="128" y2="263" marker-end="url(#ah)"/><line x1="76" y1="305" x2="128" y2="305" marker-end="url(#ah)"/><line x1="76" y1="347" x2="128" y2="347" marker-end="url(#ah)"/><line x1="76" y1="389" x2="128" y2="389" marker-end="url(#ah)"/></g>
-          <text x="102" y="430" text-anchor="middle" font-size="11">each slice alone</text>
-          <rect x="130" y="246" width="200" height="160" rx="6" fill="none" stroke="currentColor"/>
-          <text x="230" y="300" text-anchor="middle">shared ResNet-34 encoder</text><text x="230" y="317" text-anchor="middle">(same weights per slice,</text><text x="230" y="334" text-anchor="middle">ImageNet-pretrained)</text>
-          <text x="230" y="362" text-anchor="middle" font-size="11">→ features at 1/2, 1/4, 1/8, 1/16, 1/32</text>
-          <g stroke="currentColor"><line x1="330" y1="270" x2="408" y2="270" marker-end="url(#ah)"/><line x1="330" y1="310" x2="408" y2="310" marker-end="url(#ah)"/><line x1="330" y1="350" x2="408" y2="350" marker-end="url(#ah)"/><line x1="330" y1="390" x2="408" y2="390" marker-end="url(#ah)"/></g>
-          <text x="369" y="262" text-anchor="middle" font-size="11">7 × feats</text>
-          <g fill="var(--accent)" fill-opacity=".14" stroke="var(--accent)"><rect x="410" y="252" width="220" height="34" rx="5"/><rect x="410" y="292" width="220" height="34" rx="5"/><rect x="410" y="332" width="220" height="34" rx="5"/><rect x="410" y="372" width="220" height="34" rx="5"/></g>
-          <g fill="var(--accent)" font-weight="600" text-anchor="middle"><text x="520" y="273">z-attention · scale 1/32</text><text x="520" y="313">z-attention · scale 1/16</text><text x="520" y="353">z-attention · scale 1/8</text><text x="520" y="393">z-attention · 1/4 &amp; 1/2</text></g>
-          <text x="520" y="432" text-anchor="middle" font-size="11">centre pixel queries all 7 slices (3×3 window, slice-position embedding)</text>
-          <g stroke="currentColor"><line x1="630" y1="269" x2="708" y2="269" marker-end="url(#ah)"/><line x1="630" y1="309" x2="708" y2="309" marker-end="url(#ah)"/><line x1="630" y1="349" x2="708" y2="349" marker-end="url(#ah)"/><line x1="630" y1="389" x2="708" y2="389" marker-end="url(#ah)"/></g>
-          <text x="669" y="262" text-anchor="middle" font-size="11">fused skips</text>
-          <rect x="710" y="246" width="190" height="160" rx="6" fill="none" stroke="currentColor"/>
-          <text x="805" y="318" text-anchor="middle">2D U-Net decoder</text><text x="805" y="335" text-anchor="middle">(upsample + skips)</text>
-          <line x1="900" y1="326" x2="948" y2="326" stroke="currentColor" marker-end="url(#ah)"/>
-          <rect x="950" y="302" width="130" height="48" rx="6" fill="none" stroke="currentColor"/>
-          <text x="1015" y="331" text-anchor="middle">pore / solid / out</text>
-        </g>
-      </svg>
-      <figcaption class="muted" style="font-size:.86rem;margin-top:8px">The change is <b>where the slices meet</b>. MillNet mixes the 7 slices in its first layer, so everything after sees one blended image and must be learned from scratch. ZAF-UNet keeps the slices apart through a pretrained encoder and only combines them with <span style="color:var(--accent)">z-attention</span> at every scale: each pixel of the centre slice looks across the neighbouring slices and decides which of them show the real cut face and which show material behind a pore.</figcaption>
+      <img src="samples/millnet_sa2_architecture.svg" alt="MillNet-SA2: seven slices feed a fixed slide bank, a learned slide field and frame statistics; a five-level residual U-Net with axial attention and a factorised head outputs solid, pore or outside for the centre slice." style="width:100%;height:auto" loading="lazy">
+      <figcaption class="muted" style="font-size:.86rem;margin-top:8px">MillNet-SA2 reads the centre slice and its six neighbours. A slide bank and a learned slide field re-align material that slides behind the pores, and <b style="color:var(--accent)">16 grey-level quantiles of the whole frame</b> tell the network how dark "dark" is for this image, through FiLM at the first and deepest layers. That frame context is what lifts it above nnU-Net: 0.935 mean test mIoU against 0.919, with 2.6 M parameters. Axial attention adds long-range context along the layer, and a factorised head outputs pore, solid and outside the layer.</figcaption>
     </figure>
   </section>
   <div class="explain">
