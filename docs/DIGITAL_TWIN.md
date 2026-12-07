@@ -167,7 +167,7 @@ of Ferner et al. (2024), none of which was used to train the twin models except 
   matching does not identify the imaging parameters uniquely, which is the main limit of this approach.
 * Absolute porosity on these stacks is therefore method-dependent at the ±0.1 level, for our methods and
   for the published one alike. Real hand labels or an independent porosity measurement are needed to
-  settle it ([REVIEW.md](REVIEW.md)).
+  settle it.
 
 ## Physical cross-check from the literature
 

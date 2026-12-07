@@ -7,5 +7,4 @@ committed, like the other image data in this repository. Rebuild them in a few s
 eponge fix-annotations --stack data/raw/comp_full.tif --masks data/manual_annotation --out data/annotations_v2
 ```
 
-`correction_log.json` (per frame) and `audit_summary.json` are the record of what changed.
-The full explanation is in [docs/ANNOTATIONS.md](../../docs/ANNOTATIONS.md).
+`correction_log.json` (per frame) and `audit_summary.json` record the refinement applied to each frame.

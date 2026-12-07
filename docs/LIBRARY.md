@@ -10,7 +10,7 @@ cd eponge
 pip install -e ".[export,viz3d,dev]"   # Python 3.10+; PyTorch is installed as a dependency
 ```
 
-The library uses MillNet ([MILLNET.md](MILLNET.md)): `weights/eponge_millnet2d.pt` for single images and
+The library uses MillNet (architecture in the [README](../README.md#the-model-millnet-sa2)): `weights/eponge_millnet2d.pt` for single images and
 `weights/eponge_millnet25d_k3.pt` (7 slices) for stacks. Checkpoints are not in git; train them
 (`bash runs/run_millnet.sh`) or copy `runs/millnet_k0/best.pt` and `runs/millnet_k3_nobank/best.pt` there.
 
@@ -80,6 +80,6 @@ labels in napari).
 * Class indices inside the code: `0` solid, `1` pore, `2` outside the catalyst layer.
 * Axes for comp_full: rows (y) run through the layer, columns (x) along it, slices (z) are the milling direction.
 * Stacks are used as acquired. The ~1 px/slice offset seen when correlating neighbouring
-  slices is sub-surface material sliding behind the cut face, not drift; see [FINDINGS.md](FINDINGS.md).
+  slices is sub-surface material sliding behind the cut face, not drift.
 
 Tests: `pytest -q eponge/tests`.

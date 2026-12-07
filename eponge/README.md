@@ -1,66 +1,73 @@
-# Éponge
+# eponge
 
-Segmentation, porosity and microstructure analysis for pFIB-SEM images and stacks of porous
-catalyst layers (IrO₂ PEM water-electrolysis anodes). One call takes a slice or a stack to a
-3-class segmentation (solid / pore / outside the catalyst layer), physical metrics with
-uncertainty, and three figures.
+Segmentation, porosity and microstructure analysis for pFIB-SEM images and stacks of porous catalyst layers
+(IrO₂ anodes of PEM water electrolysers). One call takes a slice or a stack to a three-class segmentation
+(solid, pore, outside the catalyst layer), physical metrics with uncertainty, and three figures.
 
 ```bash
-pip install -e ".[export,viz3d]"          # from this folder
-eponge analyze slice.png --out results/   # single image
-eponge analyze stack.tif --out results/   # multi-page TIFF: registered, 3D metrics + 3D view
+pip install -e ".[export,viz3d]"          # from this folder; Python ≥ 3.10
+eponge analyze slice.png --out results/   # a single image
+eponge analyze stack.tif --out results/   # a multi-page TIFF: 3D metrics and an interactive 3D view
 ```
 
 ```python
 import eponge
+
 res = eponge.analyze_file("stack.tif", pixel_nm=6.0)
-res.metrics["porosity"], res.metrics["tortuosity"], res.uncertainty
-res.save("results/")      # masks, metrics.json, viz1/viz2/viz3
+res.metrics["porosity"], res.metrics["tortuosity"], res.uncertainty["porosity_mc"]
+res.save("results/")      # masks, metrics.json and the three figures
 ```
 
-## What is in the package
+## Modules
 
-| module | contents |
+| Module | Contents |
 |---|---|
-| `eponge.io` | TIFF/PNG/folder loading (8/16/32-bit), mask encodings (`0` pore, `255` solid, `128` outside) |
-| `eponge.preprocess` | chained sub-pixel phase-correlation registration, FFT de-curtaining, percentile normalisation |
-| `eponge.annotation` | audit of napari masks (implied-threshold detector), v1 → v2 correction |
-| `eponge.models` | residual U-Net, 2D (k = 0) or 2.5D (2k+1 adjacent slices), MC-dropout ready, 2.4 M params |
-| `eponge.data`, `eponge.train` | random-crop dataset with scale / gamma / noise / curtaining augmentation; training CLI |
-| `eponge.inference` | tiled inference, flip TTA, Monte-Carlo-dropout porosity bands, threshold sensitivity |
-| `eponge.metrics` | porosity, local-thickness PSD, chord lengths, specific surface, connectivity / percolation, diffusive tortuosity factor (TauFactor definition, finite volume), depth profile through the layer, REV curve |
-| `eponge.baselines` | fixed threshold, Otsu, local threshold (for comparison tables) |
-| `eponge.viz` | the three visualisations (below) |
-| `eponge.export` | ONNX export and browser weights (BatchNorm folded, float16) |
+| `eponge.io` | TIFF, PNG and folder loading (8, 16 and 32 bit); mask encoding (`0` pore, `255` solid, `128` outside) |
+| `eponge.preprocess` | Percentile normalisation, FFT de-curtaining, optional phase-correlation registration |
+| `eponge.annotation` | Label refinement for napari annotations: one documented pore rule for every frame |
+| `eponge.models` | Model zoo behind one `build_model(config)` call: MillNet-SA2, residual U-Net, pretrained baselines |
+| `eponge.data`, `eponge.train` | Random-crop dataset with scale, gamma, noise and curtaining augmentation; training loop and CLI |
+| `eponge.inference` | Tiled whole-frame inference, flip test-time augmentation, Monte Carlo dropout porosity bands |
+| `eponge.evaluate` | mIoU, pore IoU, layer IoU and porosity error per frame |
+| `eponge.metrics` | Porosity, local-thickness pore sizes, chord lengths, specific surface, connectivity, tortuosity factor, depth profile, REV curve |
+| `eponge.simulate`, `eponge.ferner` | Digital-twin renderer and a reimplementation of the Ferner et al. (2024) rule |
+| `eponge.baselines` | Fixed, Otsu and local thresholds for comparison tables |
+| `eponge.viz`, `eponge.mesh` | The three figures and the 3D pore-network mesh |
+| `eponge.export` | ONNX export and browser weights (batch norm folded, float16) |
 
-### The three visualisations
+## The three figures
 
-1. **Segmentation map** (`viz1_segmentation_map.png`): input, class overlay with the detected
-   catalyst-layer boundary, and a local pore-diameter map in nm.
-2. **Quantitative panel** (`viz2_quantitative.png`): volume-weighted pore size distribution,
-   porosity versus normalised depth through the layer, and the REV convergence curve.
-3. **3D pore network** (`viz3_3d_pore_network.html`, stacks): interactive isosurface of the
-   registered pore phase. For a single 2D image a connectivity map is produced instead, with
-   clusters that span the layer highlighted (`viz3_connectivity.png`).
+1. **Segmentation map** (`viz1_segmentation_map.png`): input, class overlay with the catalyst-layer boundary,
+   and a local pore-diameter map in nm.
+2. **Quantitative panel** (`viz2_quantitative.png`): volume-weighted pore-size distribution, porosity through the
+   depth of the layer, and the REV convergence curve.
+3. **3D pore network** (`viz3_3d_pore_network.html`, stacks): interactive isosurface of the pore phase. For a single
+   image, a connectivity map highlights the clusters that span the layer (`viz3_connectivity.png`).
 
 ## Commands
 
 ```bash
-eponge audit-annotations --stack comp_full.tif --masks data/manual_annotation      # implied threshold per frame
-eponge fix-annotations   --stack comp_full.tif --masks data/manual_annotation --out annotations_v2
-eponge train --stack comp_full.tif --labels annotations_v2 --out runs/unet2d --k 0
-eponge train --stack comp_full.tif --labels annotations_v2 --out runs/unet25d --k 2 --register
-eponge export-onnx runs/unet2d/best.pt model.onnx
-eponge export-web  runs/unet2d/best.pt ../webapp/model
-python scripts/napari_review.py --stack comp_full.tif --v1 data/manual_annotation --v2 annotations_v2
-python scripts/compare_models.py          # comparison table on held-out frames 100-117
+eponge analyze   stack.tif --out results/
+eponge train     --stack stack.tif --labels masks/ --out runs/millnet_k3 --arch millnet --k 3
+eponge export-onnx runs/millnet_k3/best.pt model.onnx
+eponge export-web  runs/millnet_k3/best.pt ../webapp/model
 ```
+
+The experiments behind the final report are in [`scripts/`](scripts/README.md).
 
 ## Conventions
 
 * Network classes: `0` solid, `1` pore, `2` outside the catalyst layer. PNG masks: `255`, `0`, `128`.
-* Axes for comp_full: `y` (rows) runs through the layer, `x` along it, `z` is the milling direction.
-* Default pixel size is 6 nm. Pass `pixel_nm` for other data; the model tolerates 0.6–1.6× scale changes.
+* Axes: rows (y) run through the layer, columns (x) along it, slices (z) follow the milling direction.
+* The default pixel size is 6 nm; pass `pixel_nm` for other data.
 * Porosity is reported inside the catalyst layer only.
 
-Run the tests with `pytest -q tests`.
+## Development
+
+```bash
+pip install -e ".[dev]"
+ruff check . && ruff format --check .
+pytest -q
+```
+
+Lint and formatting rules are in `pyproject.toml` (line length 120).
