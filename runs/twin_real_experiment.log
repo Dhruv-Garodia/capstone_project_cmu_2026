@@ -25,13 +25,13 @@ twin datasets: 14+2+4 volumes; shapes [(40, 106, 256), (40, 128, 256), (40, 146,
   millnet_k3 it 2500 loss 0.140 val pore IoU 0.9303 (120s)
   millnet_k3 it 3000 loss 0.148 val pore IoU 0.9316 (143s)
 Traceback (most recent call last):
-  File "/Users/aadityavikram/Desktop/Capstone_Project_Final/repo/eponge/scripts/twin_experiment.py", line 272, in <module>
+  File "eponge/scripts/twin_experiment.py", line 272, in <module>
     main()
     ~~~~^^
-  File "/Users/aadityavikram/Desktop/Capstone_Project_Final/repo/eponge/scripts/twin_experiment.py", line 234, in main
+  File "eponge/scripts/twin_experiment.py", line 234, in main
     run_a("Otsu (denoised)", otsu_denoised)
     ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/Users/aadityavikram/Desktop/Capstone_Project_Final/repo/eponge/scripts/twin_experiment.py", line 224, in run_a
+  File "eponge/scripts/twin_experiment.py", line 224, in run_a
     P, T = np.concatenate(preds), np.concatenate(truths)
            ~~~~~~~~~~~~~~^^^^^^^
 ValueError: all the input array dimensions except for the concatenation axis must match exactly, but along dimension 1, the array at index 0 has size 151 and the array at index 1 has size 147

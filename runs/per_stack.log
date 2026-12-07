@@ -2,17 +2,17 @@ comp: slide +1.20 px/slice; twin percentiles [73.0, 91.0, 158.0, 198.0, 219.0, 2
   millnet_k3_ft it 500 loss 0.165 val pore IoU 0.9197 (38s)
   millnet_k3_ft it 1000 loss 0.163 val pore IoU 0.9202 (75s)
   millnet_k3_ft it 1500 loss 0.133 val pore IoU 0.9209 (113s)
-fine-tuned in 114s -> /Users/aadityavikram/Desktop/Capstone_Project_Final/repo/runs/twin_comp/millnet_k3_ft/best.pt
+fine-tuned in 114s -> runs/twin_comp/millnet_k3_ft/best.pt
 uncomp: slide +1.15 px/slice; twin percentiles [72.0, 88.0, 146.0, 197.0, 218.0, 243.0] vs real [57.0, 86.0, 147.0, 186.0, 222.0, 255.0] (error 7.0)
   millnet_k3_ft it 500 loss 0.151 val pore IoU 0.9241 (38s)
   millnet_k3_ft it 1000 loss 0.154 val pore IoU 0.9242 (76s)
   millnet_k3_ft it 1500 loss 0.129 val pore IoU 0.9242 (115s)
-fine-tuned in 116s -> /Users/aadityavikram/Desktop/Capstone_Project_Final/repo/runs/twin_uncomp/millnet_k3_ft/best.pt
+fine-tuned in 116s -> runs/twin_uncomp/millnet_k3_ft/best.pt
 pristine: slide +0.03 px/slice; twin percentiles [53.0, 70.0, 129.0, 167.0, 187.0, 211.0] vs real [43.0, 79.0, 131.0, 161.0, 181.0, 204.0] (error 6.5)
   millnet_k3_ft it 500 loss 0.179 val pore IoU 0.9156 (38s)
   millnet_k3_ft it 1000 loss 0.174 val pore IoU 0.9173 (77s)
   millnet_k3_ft it 1500 loss 0.148 val pore IoU 0.9167 (115s)
-fine-tuned in 116s -> /Users/aadityavikram/Desktop/Capstone_Project_Final/repo/runs/twin_pristine/millnet_k3_ft/best.pt
+fine-tuned in 116s -> runs/twin_pristine/millnet_k3_ft/best.pt
 comp: slices 129-224 of 354, frame (630, 1860), windows [(1472, np.int64(238)), (576, np.int64(234)), (320, np.int64(206)), (64, np.int64(201))]
 {
  "published_ferner_2024": 0.417,
