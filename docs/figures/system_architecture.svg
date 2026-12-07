@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="770" viewBox="0 0 1200 770" role="img" aria-label="Éponge system architecture: a research pipeline takes three raw pFIB-SEM stacks through annotation into a 352-slice benchmark, trains every model with one loader, loss and budget, and evaluates on held-out slices; a digital twin built from the hand masks gives an exact-truth test. Both pipelines share the eponge package. The delivery pipeline packages the selected MillNet weights for the Python library, the command-line tool and a website that runs in the browser."><style>
+.bg{fill:#ffffff}.panel{fill:#f8f9fb;stroke:#d5dae3;stroke-width:1.2}
+.box{fill:#ffffff;stroke:#c9cfda;stroke-width:1.2}.box-acc{fill:#e2f3f1;stroke:#0f7f7a;stroke-width:1.6}
+.box-twin{fill:#fbefdf;stroke:#b4690e;stroke-width:1.2}.box-user{fill:#eef1f6;stroke:#8792a6;stroke-width:1.1}
+.core{fill:#e2f3f1;stroke:#0f7f7a;stroke-width:1.2}
+.h{fill:#1c2330;font-family:Helvetica,Arial,sans-serif;font-size:20px;font-weight:700}
+.t{fill:#1c2330;font-family:Helvetica,Arial,sans-serif;font-size:12.5px}.tt{fill:#1c2330;font-family:Helvetica,Arial,sans-serif;font-size:14px;font-weight:600}
+.tm{fill:#5b6577;font-family:Menlo,Consolas,monospace;font-size:11.5px}.tc{fill:#1c2330;font-family:Menlo,Consolas,monospace;font-size:11.5px}
+.lab{fill:#5b6577;font-family:Menlo,Consolas,monospace;font-size:12px;font-weight:600;letter-spacing:1.5px}
+.ta{fill:#0f7f7a;font-family:Menlo,Consolas,monospace;font-size:11.5px;font-weight:600}.tf{fill:#b4690e;font-family:Menlo,Consolas,monospace;font-size:11.5px;font-weight:600}
+.n{fill:#0f7f7a;font-family:Helvetica,Arial,sans-serif;font-size:14px;font-weight:700}
+.ln{stroke:#1c2330;stroke-width:1.5;fill:none}.ln-acc{stroke:#0f7f7a;stroke-width:2;fill:none}
+.ln-twin{stroke:#b4690e;stroke-width:1.6;stroke-dasharray:6 4;fill:none}.ln-user{stroke:#5b6577;stroke-width:1.3;fill:none}
+.mk{fill:#1c2330}.mk-acc{fill:#0f7f7a}.mk-twin{fill:#b4690e}.mk-user{fill:#5b6577}
+</style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk-acc" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="at" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk-twin" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="au" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk-user" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+  <rect class="bg" x="0" y="0" width="1200" height="770"/>
+
+  <!-- title and legend -->
+  <text class="h" x="20" y="36">Éponge system architecture</text>
+  <line class="ln" x1="640" y1="31" x2="680" y2="31" marker-end="url(#a)"/><text class="tm" x="690" y="35">data flow</text>
+  <line class="ln-twin" x1="790" y1="31" x2="830" y2="31" marker-end="url(#at)"/><text class="tm" x="840" y="35">digital twin</text>
+  <line class="ln-acc" x1="960" y1="31" x2="1000" y2="31" marker-end="url(#aa)"/><text class="tm" x="1010" y="35">shipped model</text>
+
+  <!-- ================= research pipeline ================= -->
+  <rect class="panel" x="20" y="56" width="1160" height="320" rx="8"/>
+  <text class="lab" x="40" y="82">RESEARCH PIPELINE</text>
+  <text class="tm" x="230" y="82">raw stacks → benchmark → trained and scored models</text>
+
+  <!-- 1 raw stacks -->
+  <rect class="box" x="40" y="98" width="184" height="124" rx="5"/>
+  <text class="n" x="54" y="122">1</text><text class="tt" x="70" y="122">Raw stacks</text>
+  <text class="t" x="54" y="146">3 pFIB-SEM acquisitions</text>
+  <text class="t" x="54" y="164">compressed, uncompressed</text>
+  <text class="t" x="54" y="182">and pristine</text>
+  <text class="tm" x="54" y="208">IrO₂ catalyst layers</text>
+
+  <!-- 2 annotation -->
+  <rect class="box" x="274" y="98" width="184" height="124" rx="5"/>
+  <text class="n" x="288" y="122">2</text><text class="tt" x="304" y="122">Annotation</text>
+  <text class="t" x="288" y="146">napari, 4 annotators</text>
+  <text class="t" x="288" y="164">2 review rounds</text>
+  <text class="t" x="288" y="182">one written pore rule</text>
+  <text class="tm" x="288" y="208">Fleiss' κ 0.969–0.995</text>
+
+  <!-- 3 benchmark -->
+  <rect class="box-acc" x="508" y="98" width="184" height="124" rx="5"/>
+  <text class="n" x="522" y="122">3</text><text class="tt" x="538" y="122">Benchmark</text>
+  <text class="t" x="522" y="146">352 labelled slices</text>
+  <text class="t" x="522" y="164">one fixed split per stack</text>
+  <text class="tc" x="522" y="186">train 0–83</text>
+  <text class="tc" x="522" y="204">val 87–97 · test 101–117</text>
+
+  <!-- 4 training -->
+  <rect class="box" x="742" y="98" width="184" height="124" rx="5"/>
+  <text class="n" x="756" y="122">4</text><text class="tt" x="772" y="122">Training</text>
+  <text class="t" x="756" y="146">one model zoo, loader,</text>
+  <text class="t" x="756" y="164">loss and budget</text>
+  <text class="t" x="756" y="182">MillNet-SA2 + baselines</text>
+  <text class="tm" x="756" y="208">matched training budget</text>
+
+  <!-- 5 evaluation -->
+  <rect class="box" x="976" y="98" width="184" height="124" rx="5"/>
+  <text class="n" x="990" y="122">5</text><text class="tt" x="1006" y="122">Evaluation</text>
+  <text class="t" x="990" y="146">validation → selection</text>
+  <text class="t" x="990" y="164">test slices scored once</text>
+  <text class="t" x="990" y="182">+ public Röding set</text>
+  <text class="tm" x="990" y="208">mIoU, pore IoU</text>
+
+  <line class="ln" x1="224" y1="160" x2="272" y2="160" marker-end="url(#a)"/>
+  <line class="ln" x1="458" y1="160" x2="506" y2="160" marker-end="url(#a)"/>
+  <line class="ln" x1="692" y1="160" x2="740" y2="160" marker-end="url(#a)"/>
+  <line class="ln" x1="926" y1="160" x2="974" y2="160" marker-end="url(#a)"/>
+
+  <!-- digital twin row -->
+  <text class="tf" x="40" y="276">DIGITAL TWIN</text>
+  <text class="t" x="40" y="298">Structure first, image</text>
+  <text class="t" x="40" y="316">second, so every pixel's</text>
+  <text class="t" x="40" y="334">true class is known.</text>
+
+  <rect class="box-twin" x="274" y="258" width="184" height="98" rx="5"/>
+  <text class="tt" x="288" y="282">SliceGAN</text>
+  <text class="t" x="288" y="306">3D pore–solid volumes</text>
+  <text class="t" x="288" y="324">one model per stack</text>
+
+  <rect class="box-twin" x="508" y="258" width="184" height="98" rx="5"/>
+  <text class="tt" x="522" y="282">Physics renderer</text>
+  <text class="t" x="522" y="306">viewing ray behind the cut</text>
+  <text class="t" x="522" y="324">shine-through dims</text>
+  <text class="t" x="522" y="342">with depth</text>
+
+  <rect class="box-twin" x="742" y="258" width="184" height="98" rx="5"/>
+  <text class="tt" x="756" y="282">Conditional GAN</text>
+  <text class="t" x="756" y="306">microscope appearance</text>
+  <text class="t" x="756" y="324">→ twin stacks with</text>
+  <text class="t" x="756" y="342">exact masks</text>
+
+  <path class="ln-twin" d="M600,222 V240 H366 V256" marker-end="url(#at)"/>
+  <text class="tf" x="378" y="236">hand masks</text>
+  <line class="ln-twin" x1="458" y1="307" x2="506" y2="307" marker-end="url(#at)"/>
+  <line class="ln-twin" x1="692" y1="307" x2="740" y2="307" marker-end="url(#at)"/>
+  <path class="ln-twin" d="M926,307 H1020 V224" marker-end="url(#at)"/>
+  <text class="tf" x="1030" y="268">exact-truth</text>
+  <text class="tf" x="1030" y="284">test</text>
+
+  <!-- shared core -->
+  <rect class="core" x="20" y="392" width="1020" height="62" rx="8"/>
+  <text class="tt" x="40" y="418">eponge package</text>
+  <text class="t" x="164" y="418">one codebase behind both pipelines, so the report and the website report the same numbers</text>
+  <text class="tc" x="40" y="440">io · preprocess · annotation · models · train · inference · evaluate · metrics · simulate · viz · export</text>
+
+
+  <!-- ================= delivery pipeline ================= -->
+  <rect class="panel" x="20" y="470" width="1160" height="280" rx="8"/>
+  <text class="lab" x="40" y="496">DELIVERY PIPELINE</text>
+  <text class="tm" x="230" y="496">trained model → tools people use</text>
+
+  <!-- weights -->
+  <rect class="box-acc" x="1000" y="540" width="160" height="110" rx="5"/>
+  <text class="tt" x="1014" y="564">MillNet weights</text>
+  <text class="t" x="1014" y="588">2D for single images</text>
+  <text class="t" x="1014" y="606">2.5D for stacks</text>
+  <text class="tm" x="1014" y="632">picked on validation</text>
+
+  <!-- export -->
+  <rect class="box" x="776" y="530" width="174" height="170" rx="5"/>
+  <text class="tt" x="790" y="554">Export</text>
+  <text class="t" x="790" y="578">PyTorch for the library</text>
+  <text class="t" x="790" y="596">TF.js for the browser</text>
+  <text class="t" x="790" y="614">ONNX for other tools</text>
+  <text class="tm" x="790" y="640">browser: batch norm</text>
+  <text class="tm" x="790" y="658">folded, float16</text>
+  <line class="ln-acc" x1="1000" y1="595" x2="952" y2="595" marker-end="url(#aa)"/>
+
+  <!-- library and website -->
+  <rect class="box" x="490" y="512" width="236" height="110" rx="5"/>
+  <text class="tt" x="504" y="536">Python library + CLI</text>
+  <text class="tc" x="504" y="560">eponge analyze stack.tif</text>
+  <text class="t" x="504" y="582">masks, metrics.json, figures</text>
+  <text class="t" x="504" y="600">and MC-dropout ranges</text>
+
+  <rect class="box" x="490" y="636" width="236" height="100" rx="5"/>
+  <text class="tt" x="504" y="660">Website</text>
+  <text class="t" x="504" y="684">model runs on the visitor's</text>
+  <text class="t" x="504" y="702">GPU, 3D view with three.js</text>
+  <text class="tm" x="504" y="724">images never leave the PC</text>
+
+  <path class="ln" d="M776,566 H728" marker-end="url(#a)"/>
+  <path class="ln" d="M776,686 H728" marker-end="url(#a)"/>
+
+  <!-- users -->
+  <text class="tm" x="40" y="524">WHO USES IT</text>
+  <rect class="box-user" x="40" y="534" width="290" height="56" rx="5"/>
+  <text class="tt" x="54" y="557">Electrode researchers</text>
+  <text class="t" x="54" y="577">porosity, pore size, tortuosity</text>
+
+  <rect class="box-user" x="40" y="602" width="290" height="56" rx="5"/>
+  <text class="tt" x="54" y="625">Imaging and ML researchers</text>
+  <text class="t" x="54" y="645">benchmark, split, twin data, models</text>
+
+  <rect class="box-user" x="40" y="670" width="290" height="66" rx="5"/>
+  <text class="tt" x="54" y="693">Occasional users</text>
+  <text class="t" x="54" y="713">one slice or stack, no install</text>
+
+  <line class="ln-user" x1="332" y1="562" x2="488" y2="562" marker-start="url(#au)" marker-end="url(#au)"/>
+  <text class="tm" x="346" y="554">stack → results</text>
+  <line class="ln-user" x1="332" y1="608" x2="488" y2="608" marker-start="url(#au)" marker-end="url(#au)"/>
+  <text class="tm" x="346" y="628">build_model(config)</text>
+  <line class="ln-user" x1="332" y1="703" x2="488" y2="703" marker-start="url(#au)" marker-end="url(#au)"/>
+  <text class="tm" x="346" y="695">drag and drop</text>
+
+  <!-- selection arrow from evaluation to weights -->
+  <path class="ln-acc" d="M1090,222 V538" marker-end="url(#aa)"/>
+  <text class="ta" x="1100" y="420">best</text>
+  <text class="ta" x="1100" y="436">checkpoint</text>
+</svg>
