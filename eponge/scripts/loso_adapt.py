@@ -11,6 +11,7 @@ as everywhere else.
 
     python eponge/scripts/loso_adapt.py     # -> runs/final_models/loso_adapt.json
 """
+
 import copy
 import json
 import sys
@@ -22,13 +23,14 @@ import torch.nn as nn
 from skimage.exposure import match_histograms
 
 sys.path.insert(0, str(Path(__file__).parent))
-import train_final as TF  # noqa: E402
-from eponge.data import context_stack  # noqa: E402
-from eponge.evaluate import evaluate_frames  # noqa: E402
-from eponge.inference import _device, segment_stack  # noqa: E402
-from eponge.models import load_checkpoint  # noqa: E402
-from eponge.models.zoo import frame_quantiles  # noqa: E402
-from eponge.preprocess import normalize  # noqa: E402
+import train_final as TF
+
+from eponge.data import context_stack
+from eponge.evaluate import evaluate_frames
+from eponge.inference import _device, segment_stack
+from eponge.models import load_checkpoint
+from eponge.models.zoo import frame_quantiles
+from eponge.preprocess import normalize
 
 RUNS = TF.ROOT.parent / "runs/final_models"
 
@@ -45,8 +47,9 @@ def pooled_reference(data, stacks, n=24, seed=0):
 
 
 def histmatch(images, ref):
-    return np.stack([np.clip(np.round(match_histograms(f.astype(np.float32), ref.astype(np.float32))), 0, 255)
-                     for f in images]).astype(np.uint8)
+    return np.stack(
+        [np.clip(np.round(match_histograms(f.astype(np.float32), ref.astype(np.float32))), 0, 255) for f in images]
+    ).astype(np.uint8)
 
 
 @torch.no_grad()
@@ -55,7 +58,8 @@ def adabn(model, images, frames, k, dev, n_batches=60, crop=512, bs=4, seed=0):
     m = copy.deepcopy(model)
     bns = [x for x in m.modules() if isinstance(x, nn.modules.batchnorm._BatchNorm)]
     for b in bns:
-        b.reset_running_stats(); b.momentum = None            # cumulative average over all batches
+        b.reset_running_stats()
+        b.momentum = None  # cumulative average over all batches
     m.eval()
     for b in bns:
         b.train()
@@ -68,7 +72,7 @@ def adabn(model, images, frames, k, dev, n_batches=60, crop=512, bs=4, seed=0):
         for _ in range(bs):
             z = int(rng.choice(frames))
             y0, x0 = rng.integers(0, H - c + 1), rng.integers(0, W - c + 1)
-            xs.append(context_stack(norm, z, k)[:, y0:y0 + c, x0:x0 + c])
+            xs.append(context_stack(norm, z, k)[:, y0 : y0 + c, x0 : x0 + c])
             qs.append(frame_quantiles(torch.from_numpy(norm[z][None]))[0].numpy())
         x = torch.from_numpy(np.stack(xs)).to(dev)
         if getattr(m, "needs_stats", False):
@@ -81,7 +85,7 @@ def adabn(model, images, frames, k, dev, n_batches=60, crop=512, bs=4, seed=0):
 
 def score(model, images, held, gts, k, dev):
     pr, _ = segment_stack(model, images, k, dev, tta=True, frames=held)
-    m = evaluate_frames(dict(zip(held, pr)), gts)
+    m = evaluate_frames(dict(zip(held, pr, strict=False)), gts)
     return {kk: m[kk] for kk in ("mean_iou", "pore_iou", "roi_iou", "porosity_mae")}
 
 
@@ -100,8 +104,7 @@ def main():
         gts = {z: masks[z] for z in test}
         ref = pooled_reference(data, src)
         hm = histmatch(imgs, ref)
-        res = {"none": score(model, imgs, test, gts, k, dev),
-               "histmatch": score(model, hm, test, gts, k, dev)}
+        res = {"none": score(model, imgs, test, gts, k, dev), "histmatch": score(model, hm, test, gts, k, dev)}
         ab = adabn(model, imgs, sp["train"], k, dev)
         res["adabn"] = score(ab, imgs, test, gts, k, dev)
         ab2 = adabn(model, hm, sp["train"], k, dev)

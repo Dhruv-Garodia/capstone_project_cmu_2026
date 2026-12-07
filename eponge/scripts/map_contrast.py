@@ -14,6 +14,7 @@ initial masks' pore pixels (< 140) on the mapped grey scale.
     python eponge/scripts/map_contrast.py --stack pristine_full.tif --masks ../runs/pristine/initial_masks \
         --out ../runs/pristine/mapped
 """
+
 import argparse
 import json
 import re
@@ -30,7 +31,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def layer_percentiles(stack_path, mask_dir, frames, pcts):
     vals = []
     st = tifffile.imread(stack_path, key=frames)
-    for f, z in zip(st, frames):
+    for f, z in zip(st, frames, strict=False):
         m = np.array(Image.open(Path(mask_dir) / f"slice_{z:04d}.png"))
         roi = ndi.binary_erosion(m != 128, iterations=10)
         vals.append(ndi.gaussian_filter(f.astype(np.float32), 1.0)[roi][::5])
@@ -54,7 +55,9 @@ def main():
     (out / "initial_masks").mkdir(parents=True, exist_ok=True)
     masks = {int(re.fullmatch(r"slice_(\d+)\.png", p.name).group(1)): p for p in Path(a.masks).glob("slice_*.png")}
     frames = sorted(masks)
-    ref_frames = [int(re.fullmatch(r"slice_(\d+)\.png", p.name).group(1)) for p in Path(a.ref_masks).glob("slice_*.png")]
+    ref_frames = [
+        int(re.fullmatch(r"slice_(\d+)\.png", p.name).group(1)) for p in Path(a.ref_masks).glob("slice_*.png")
+    ]
     sample = frames[::10]
     ref_sample = sorted(ref_frames)[::10]
     src_lo, src_hi = layer_percentiles(a.stack, a.masks, sample, [a.low_pct, a.high_pct])
@@ -67,7 +70,7 @@ def main():
     n = max(frames) + 1 + a.pad
     with tifffile.TiffFile(a.stack) as t:
         n = min(n, len(t.pages))
-    stack = tifffile.imread(a.stack, key=range(0, n)).astype(np.float32)
+    stack = tifffile.imread(a.stack, key=range(n)).astype(np.float32)
     mapped = np.clip(stack * gain + offset, 0, 255).round().astype(np.uint8)
     tifffile.imwrite(out / "mapped_stack.tif", mapped)
     for z in frames:
@@ -77,9 +80,15 @@ def main():
         new = np.full(m.shape, 128, np.uint8)
         new[roi] = np.where(sm[roi] < a.pore_below, 0, 255)
         Image.fromarray(new).save(out / "initial_masks" / f"slice_{z:04d}.png")
-    info = {"gain": float(gain), "offset": float(offset), "gain_only": a.gain_only,
-            "source_percentiles": [float(src_lo), float(src_hi)], "reference_percentiles": [float(ref_lo), float(ref_hi)],
-            "percentiles_used": [a.low_pct, a.high_pct], "frames_written": n}
+    info = {
+        "gain": float(gain),
+        "offset": float(offset),
+        "gain_only": a.gain_only,
+        "source_percentiles": [float(src_lo), float(src_hi)],
+        "reference_percentiles": [float(ref_lo), float(ref_hi)],
+        "percentiles_used": [a.low_pct, a.high_pct],
+        "frames_written": n,
+    }
     (out / "mapping.json").write_text(json.dumps(info, indent=1))
     print(json.dumps(info, indent=1))
 

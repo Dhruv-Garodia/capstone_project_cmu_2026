@@ -1,5 +1,5 @@
 """U-Net of the earlier real-data experiment (pfib_sem/models/unet.py), kept so its checkpoint can be compared."""
-from typing import Tuple
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -45,8 +45,7 @@ class Up(nn.Module):
         x1 = self.up(x1)
         diff_y = x2.size(-2) - x1.size(-2)
         diff_x = x2.size(-1) - x1.size(-1)
-        x1 = F.pad(x1, [diff_x // 2, diff_x - diff_x // 2,
-                        diff_y // 2, diff_y - diff_y // 2])
+        x1 = F.pad(x1, [diff_x // 2, diff_x - diff_x // 2, diff_y // 2, diff_y - diff_y // 2])
         x = torch.cat([x2, x1], dim=1)
         return self.conv(x)
 

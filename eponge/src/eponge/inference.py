@@ -35,14 +35,18 @@ def frame_stats(channels: np.ndarray, n_quant: int = 16) -> np.ndarray:
     return np.quantile(c[::4, ::4], np.linspace(0.02, 0.98, n_quant)).astype(np.float32)[None]
 
 
-def predict_probs(model, channels: np.ndarray, device: str | None = None, tta: bool = True,
-                  tile: int = 1024, overlap: int = 128) -> np.ndarray:
+def predict_probs(
+    model, channels: np.ndarray, device: str | None = None, tta: bool = True, tile: int = 1024, overlap: int = 128
+) -> np.ndarray:
     """Softmax probabilities (C, H, W) for normalised input ``channels`` of shape (K, H, W)."""
     device = _device(device)
     model = model.to(device)
     tile = getattr(model, "infer_tile", tile)
-    st = (torch.from_numpy(frame_stats(channels, getattr(model, "n_quant", 16))).to(device)
-          if getattr(model, "needs_stats", False) else None)
+    st = (
+        torch.from_numpy(frame_stats(channels, getattr(model, "n_quant", 16))).to(device)
+        if getattr(model, "needs_stats", False)
+        else None
+    )
     overlap = min(overlap, tile // 4)
     x = torch.from_numpy(channels.astype(np.float32))[None].to(device)
     _, _, H, W = x.shape
@@ -59,33 +63,42 @@ def predict_probs(model, channels: np.ndarray, device: str | None = None, tta: b
     with torch.no_grad():
         for y in ys:
             for x0 in xs:
-                patch = x[..., y:y + tile, x0:x0 + tile]
+                patch = x[..., y : y + tile, x0 : x0 + tile]
                 p = F.softmax(_forward_padded(model, patch, st), 1)
                 if tta:
                     p = p + F.softmax(_forward_padded(model, patch.flip(-1), st), 1).flip(-1)
                     p = p / 2
                 ph, pw = p.shape[-2:]
-                out[:, y:y + ph, x0:x0 + pw] += p[0]
-                cnt[:, y:y + ph, x0:x0 + pw] += 1
+                out[:, y : y + ph, x0 : x0 + pw] += p[0]
+                cnt[:, y : y + ph, x0 : x0 + pw] += 1
     return (out / cnt).cpu().numpy()
 
 
-def segment_image(model, image: np.ndarray, device: str | None = None, tta: bool = True) -> tuple[np.ndarray, np.ndarray]:
+def segment_image(
+    model, image: np.ndarray, device: str | None = None, tta: bool = True
+) -> tuple[np.ndarray, np.ndarray]:
     """2D model on one uint8 image -> (class map, probabilities)."""
     probs = predict_probs(model, normalize(image)[None], device, tta)
     return probs.argmax(0).astype(np.uint8), probs
 
 
-def segment_stack(model, stack: np.ndarray, k: int = 0, device: str | None = None, tta: bool = True,
-                  frames: list[int] | None = None, progress: bool = False) -> tuple[np.ndarray, np.ndarray]:
+def segment_stack(
+    model,
+    stack: np.ndarray,
+    k: int = 0,
+    device: str | None = None,
+    tta: bool = True,
+    frames: list[int] | None = None,
+    progress: bool = False,
+) -> tuple[np.ndarray, np.ndarray]:
     """Segment frames of a (registered) stack with a 2D (k=0) or 2.5D (k>0) model.
 
     Returns class maps (Z, H, W) uint8 and pore probabilities (Z, H, W) float16.
     """
     norm = np.stack([normalize(f) for f in stack]).astype(np.float32)
     frames = list(range(len(stack))) if frames is None else frames
-    classes = np.zeros((len(frames),) + stack.shape[1:], np.uint8)
-    ppore = np.zeros((len(frames),) + stack.shape[1:], np.float16)
+    classes = np.zeros((len(frames), *stack.shape[1:]), np.uint8)
+    ppore = np.zeros((len(frames), *stack.shape[1:]), np.float16)
     for i, z in enumerate(frames):
         p = predict_probs(model, context_stack(norm, z, k), device, tta)
         classes[i] = p.argmax(0)
@@ -95,8 +108,9 @@ def segment_stack(model, stack: np.ndarray, k: int = 0, device: str | None = Non
     return classes, ppore
 
 
-def mc_dropout_porosity(model, channels: np.ndarray, n: int = 16, device: str | None = None,
-                        roi: np.ndarray | None = None) -> dict:
+def mc_dropout_porosity(
+    model, channels: np.ndarray, n: int = 16, device: str | None = None, roi: np.ndarray | None = None
+) -> dict:
     """Porosity distribution from Monte-Carlo dropout (dropout layers active, BN frozen).
 
     Returns median and the 10th-90th percentile band, following Norris et al. (Sandia 2024).
@@ -116,8 +130,12 @@ def mc_dropout_porosity(model, channels: np.ndarray, n: int = 16, device: str | 
     finally:
         model.eval()
     vals = np.array(vals)
-    return {"samples": vals.tolist(), "median": float(np.nanmedian(vals)),
-            "p10": float(np.nanpercentile(vals, 10)), "p90": float(np.nanpercentile(vals, 90))}
+    return {
+        "samples": vals.tolist(),
+        "median": float(np.nanmedian(vals)),
+        "p10": float(np.nanpercentile(vals, 10)),
+        "p90": float(np.nanpercentile(vals, 90)),
+    }
 
 
 def threshold_band(probs: np.ndarray, levels=(0.3, 0.4, 0.5, 0.6, 0.7)) -> dict:

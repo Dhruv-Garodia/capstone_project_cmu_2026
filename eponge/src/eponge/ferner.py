@@ -27,8 +27,8 @@ from scipy import ndimage as ndi
 
 
 def _ball(r: int) -> np.ndarray:
-    g = np.mgrid[-r:r + 1, -r:r + 1, -r:r + 1]
-    return (g ** 2).sum(0) <= r * r
+    g = np.mgrid[-r : r + 1, -r : r + 1, -r : r + 1]
+    return (g**2).sum(0) <= r * r
 
 
 def match_histograms(stack: np.ndarray, ref: int | None = None) -> np.ndarray:
@@ -44,31 +44,45 @@ def match_histograms(stack: np.ndarray, ref: int | None = None) -> np.ndarray:
     return out
 
 
-def segment(stack: np.ndarray, streak: float = 1.0, sigma_2d: float = 1.0, grad_thr: float = 20.0,
-            low: float = 110.0, high: float = 200.0, ball_r: int = 1, sigma_3d: float = 1.0,
-            hist_match: bool = True) -> np.ndarray:
+def segment(
+    stack: np.ndarray,
+    streak: float = 1.0,
+    sigma_2d: float = 1.0,
+    grad_thr: float = 20.0,
+    low: float = 110.0,
+    high: float = 200.0,
+    ball_r: int = 1,
+    sigma_3d: float = 1.0,
+    hist_match: bool = True,
+) -> np.ndarray:
     """(Z, Y, X) grey stack -> boolean pore volume, following the six steps above."""
     v = match_histograms(stack) if hist_match else stack.astype(np.float32)
-    v = np.stack([ndi.gaussian_filter(f, sigma_2d) for f in v])                       # step 1
-    grad = np.zeros_like(v)                                                             # step 2
+    v = np.stack([ndi.gaussian_filter(f, sigma_2d) for f in v])  # step 1
+    grad = np.zeros_like(v)  # step 2
     for z in range(len(v) - 1):
         nxt = ndi.shift(v[z + 1], (-streak, 0), order=1, mode="nearest")
         grad[z + 1] = nxt - v[z]
     grad[0] = grad[1]
     solid = grad > grad_thr
-    solid &= v >= low                                                                   # step 3
-    solid |= v > high                                                                   # step 4
-    if ball_r > 0:                                                                      # step 5
+    solid &= v >= low  # step 3
+    solid |= v > high  # step 4
+    if ball_r > 0:  # step 5
         b, pad = _ball(ball_r), 2 * ball_r + 2
         s = np.pad(solid, ((pad, pad), (0, 0), (0, 0)), mode="edge")
         solid = ndi.binary_closing(ndi.binary_opening(s, b), b)[pad:-pad]
-    if sigma_3d > 0:                                                                    # step 6
+    if sigma_3d > 0:  # step 6
         solid = ndi.gaussian_filter(solid.astype(np.float32), sigma_3d, mode="nearest") > 0.5
     return ~solid
 
 
-def tune(stacks: list[np.ndarray], truths: list[np.ndarray], streak: float = 1.0, n_random: int = 60,
-         seed: int = 0, margin: int = 3) -> tuple[dict, float, list]:
+def tune(
+    stacks: list[np.ndarray],
+    truths: list[np.ndarray],
+    streak: float = 1.0,
+    n_random: int = 60,
+    seed: int = 0,
+    margin: int = 3,
+) -> tuple[dict, float, list]:
     """Random search over the six parameters, maximising pore IoU against exact truth.
 
     Thresholds are searched relative to the data (percentiles of grey values and of the gradient), so the
@@ -76,24 +90,30 @@ def tune(stacks: list[np.ndarray], truths: list[np.ndarray], streak: float = 1.0
     """
     rng = np.random.default_rng(seed)
     allv = np.concatenate([s[::2].ravel() for s in stacks])
-    pct = lambda q: float(np.percentile(allv, q))
+
+    def pct(q):
+        return float(np.percentile(allv, q))
+
     best, best_iou, log = None, -1.0, []
     candidates = []
     for _ in range(n_random):
-        candidates.append({
-            "sigma_2d": float(rng.choice([0.5, 1.0, 1.5, 2.0])),
-            "grad_thr": float(rng.uniform(0, 60)),
-            "low": pct(rng.uniform(2, 45)),
-            "high": pct(rng.uniform(55, 99)),
-            "ball_r": int(rng.choice([0, 1, 2])),
-            "sigma_3d": float(rng.choice([0.0, 0.7, 1.0, 1.5])),
-        })
+        candidates.append(
+            {
+                "sigma_2d": float(rng.choice([0.5, 1.0, 1.5, 2.0])),
+                "grad_thr": float(rng.uniform(0, 60)),
+                "low": pct(rng.uniform(2, 45)),
+                "high": pct(rng.uniform(55, 99)),
+                "ball_r": int(rng.choice([0, 1, 2])),
+                "sigma_3d": float(rng.choice([0.0, 0.7, 1.0, 1.5])),
+            }
+        )
     for c in candidates:
         inter = union = 0
-        for st, tr in zip(stacks, truths):
-            p = segment(st, streak=streak, **c)[margin:len(st) - margin]
-            t = tr[margin:len(st) - margin]
-            inter += (p & t).sum(); union += (p | t).sum()
+        for st, tr in zip(stacks, truths, strict=False):
+            p = segment(st, streak=streak, **c)[margin : len(st) - margin]
+            t = tr[margin : len(st) - margin]
+            inter += (p & t).sum()
+            union += (p | t).sum()
         iou = inter / union
         log.append({**c, "pore_iou": float(iou)})
         if iou > best_iou:
@@ -102,10 +122,11 @@ def tune(stacks: list[np.ndarray], truths: list[np.ndarray], streak: float = 1.0
     for d in itertools.product([0.8, 1.0, 1.2], [0.97, 1.0, 1.03], [0.99, 1.0, 1.01]):
         c = {**best, "grad_thr": best["grad_thr"] * d[0], "low": best["low"] * d[1], "high": best["high"] * d[2]}
         inter = union = 0
-        for st, tr in zip(stacks, truths):
-            p = segment(st, streak=streak, **c)[margin:len(st) - margin]
-            t = tr[margin:len(st) - margin]
-            inter += (p & t).sum(); union += (p | t).sum()
+        for st, tr in zip(stacks, truths, strict=False):
+            p = segment(st, streak=streak, **c)[margin : len(st) - margin]
+            t = tr[margin : len(st) - margin]
+            inter += (p & t).sum()
+            union += (p | t).sum()
         if inter / union > best_iou:
             best, best_iou = c, float(inter / union)
     return best, best_iou, log

@@ -9,6 +9,7 @@ slice-window phase correction (correct_phase_window.py).
 
     python eponge/scripts/make_initial_masks.py --stack uncomp_full.tif --frames 0-117 --out ../runs/uncomp/initial_masks
 """
+
 import argparse
 import os
 from pathlib import Path
@@ -41,8 +42,14 @@ def clean_roi(layer: np.ndarray, min_frac: float = 0.02) -> np.ndarray:
     return ndi.binary_opening(roi, iterations=2) | (roi & ndi.binary_erosion(roi, iterations=3))
 
 
-def drop_void_pockets(roi: np.ndarray, img: np.ndarray, dark: float = 55.0, min_px: int = 600,
-                      smooth_sd: float = 8.0, smooth_max_grey: float = 130.0) -> np.ndarray:
+def drop_void_pockets(
+    roi: np.ndarray,
+    img: np.ndarray,
+    dark: float = 55.0,
+    min_px: int = 600,
+    smooth_sd: float = 8.0,
+    smooth_max_grey: float = 130.0,
+) -> np.ndarray:
     """Remove very dark pockets that open onto the outside (the PTL void seen under the layer).
 
     The layer model was trained on comp_full, where the layer sits on fibres, and on uncomp_full it keeps
@@ -75,8 +82,12 @@ def main():
     ap.add_argument("--frames", default="0-117")
     ap.add_argument("--out", required=True)
     ap.add_argument("--pore-below", type=float, default=140.0)
-    ap.add_argument("--smooth-max-grey", type=float, default=130.0,
-                    help="smooth regions darker than this that touch the outside are removed (256: any brightness)")
+    ap.add_argument(
+        "--smooth-max-grey",
+        type=float,
+        default=130.0,
+        help="smooth regions darker than this that touch the outside are removed (256: any brightness)",
+    )
     ap.add_argument("--device", default="mps")
     ap.add_argument("--no-tta", action="store_true", help="single pass instead of 8 flips/rotations (faster on CPU)")
     a = ap.parse_args()

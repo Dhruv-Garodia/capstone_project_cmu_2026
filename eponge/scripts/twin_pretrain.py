@@ -9,6 +9,7 @@ acquisitions it will be fine-tuned on, with exact pore/solid truth. 12 volumes t
     python eponge/scripts/twin_pretrain.py --arch zafunet --k 3 --out runs/twin_gan3/zafunet_k3
 then: train_final.py ... --init runs/twin_gan3/zafunet_k3/best.pt
 """
+
 import argparse
 import json
 import sys
@@ -17,9 +18,10 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-import twin_experiment as TE  # noqa: E402
-from eponge import simulate as SIM  # noqa: E402
-from eponge.inference import _device  # noqa: E402
+import twin_experiment as TE
+
+from eponge import simulate as SIM
+from eponge.inference import _device
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -37,8 +39,12 @@ def main():
     ap.add_argument("--learned-slide", action="store_true")
     ap.add_argument("--iters", type=int, default=1500)
     ap.add_argument("--lr", type=float, default=None)
-    ap.add_argument("--geometry", default="comp_full", choices=["comp_full", "per_stack"],
-                    help="per_stack: SliceGAN trained on each acquisition's hand masks (runs/slicegan_<stack>)")
+    ap.add_argument(
+        "--geometry",
+        default="comp_full",
+        choices=["comp_full", "per_stack"],
+        help="per_stack: SliceGAN trained on each acquisition's hand masks (runs/slicegan_<stack>)",
+    )
     ap.add_argument("--gan", default=None, help="GAN-twin run folder: replace physics images by GAN-twin images")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
@@ -58,13 +64,14 @@ def main():
         val += SIM.make_dataset(0, seed=200 + i, p=p, geometries=vols[12:14])
     if a.gan:
         import twin_refiner as TR
+
         dev = _device(None)
         G = TR.load_G(dev, a.gan)
         rng = np.random.default_rng(5)
         for i, stack in enumerate(("comp", "uncomp", "pristine")):
-            for d, g in zip(train[12 * i:12 * (i + 1)], geo[stack][:12]):
+            for d, g in zip(train[12 * i : 12 * (i + 1)], geo[stack][:12], strict=False):
                 d["images"] = TR.gan_volume(G, g, stack, dev, rng)
-            for d, g in zip(val[2 * i:2 * (i + 1)], geo[stack][12:14]):
+            for d, g in zip(val[2 * i : 2 * (i + 1)], geo[stack][12:14], strict=False):
                 d["images"] = TR.gan_volume(G, g, stack, dev, rng)
         del G
         print("GAN-twin images for", len(train), "train and", len(val), "val volumes", flush=True)

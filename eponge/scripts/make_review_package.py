@@ -8,6 +8,7 @@ Copies review_tool.py and combine.py from team_review/, writes start_masks/, a b
 (12 shared frames every 10th frame from 5; the rest in blocks of 5 rotating A-D, leftover frames
 split so everyone's count differs by at most one, A last), overview sheets, stack.json and a README.
 """
+
 import argparse
 import csv
 import json
@@ -27,7 +28,7 @@ def assign(frames, shared):
     """Blocks of 5 frames rotating A-D; leftover frames split so counts differ by at most one, A last."""
     own = [z for z in frames if z not in shared]
     order = "ABCD"
-    full = (len(own) // 20) * 20                       # whole rounds of A,B,C,D blocks
+    full = (len(own) // 20) * 20  # whole rounds of A,B,C,D blocks
     rows = {z: order[(i // 5) % 4] for i, z in enumerate(own[:full])}
     rest = own[full:]
     extra = {n: len(rest) // 4 for n in order}
@@ -35,7 +36,7 @@ def assign(frames, shared):
         extra[n] += 1
     i = 0
     for n in order:
-        for z in rest[i:i + extra[n]]:
+        for z in rest[i : i + extra[n]]:
             rows[z] = n
         i += extra[n]
     counts = {n: sum(1 for v in rows.values() if v == n) for n in order}
@@ -76,26 +77,34 @@ def main():
         w = csv.writer(f)
         w.writerow(["frame", "annotator", "cross_checker"])
         w.writerows(rows)
-    (out / "stack.json").write_text(json.dumps({"name": a.name, "stack_file": Path(a.stack).name,
-                                                "published_porosity": a.published,
-                                                "start_porosity": a.start_porosity}, indent=1))
+    (out / "stack.json").write_text(
+        json.dumps(
+            {
+                "name": a.name,
+                "stack_file": Path(a.stack).name,
+                "published_porosity": a.published,
+                "start_porosity": a.start_porosity,
+            },
+            indent=1,
+        )
+    )
     who = {z: o for z, o, _ in rows}
     st = tifffile.imread(a.stack, key=frames)
     tiles = []
-    for raw, z in zip(st, frames):
+    for raw, z in zip(st, frames, strict=False):
         m = np.array(Image.open(masks[z]))
         roi = m != 128
         ys = np.nonzero(roi.any(1))[0]
         y0, y1 = max(ys.min() - 15, 0), min(ys.max() + 15, raw.shape[0])
         tiles.append((z, np.stack([raw] * 3, -1)[y0:y1:3, ::3], overlay(raw, m)[y0:y1:3, ::3], (m[roi] == 0).mean()))
     for s in range(0, len(tiles), 10):
-        part = tiles[s:s + 10]
+        part = tiles[s : s + 10]
         H = max(t[1].shape[0] for t in part)
         W = part[0][1].shape[1]
         sheet = np.zeros((H * len(part), 2 * W + 6, 3), np.uint8)
-        for i, (z, r, c, _) in enumerate(part):
-            sheet[i * H:i * H + r.shape[0], :W] = r
-            sheet[i * H:i * H + c.shape[0], W + 6:] = c
+        for i, (_, r, c, _) in enumerate(part):
+            sheet[i * H : i * H + r.shape[0], :W] = r
+            sheet[i * H : i * H + c.shape[0], W + 6 :] = c
         im = Image.fromarray(sheet)
         d = ImageDraw.Draw(im)
         for i, (z, _, _, p) in enumerate(part):
@@ -108,12 +117,19 @@ def main():
     stack_file = Path(a.stack).name
     readme = readme.replace("# comp_full annotation review", f"# {a.name}_full annotation review")
     readme = readme.replace("comp_full.tif", stack_file).replace("comp_full", f"{a.name}_full")
-    readme = re.sub(r"\| `start_masks/` \|[^\n]*\n",
-                    f"| `start_masks/` | the masks we start from, {len(frames)} frames ({frames[0]}–{frames[-1]}) |\n", readme)
-    readme = re.sub(r"## Where the start masks come from\n.*?(?=## The labelling rule)",
-                    "## Where the start masks come from\n\n" + a.notes.strip() + "\n\n"
-                    f"Start-mask porosity is **{a.start_porosity:.3f}** (Ferner et al. 2024 published "
-                    f"{a.published} for this sample).\n\n", readme, flags=re.S)
+    readme = re.sub(
+        r"\| `start_masks/` \|[^\n]*\n",
+        f"| `start_masks/` | the masks we start from, {len(frames)} frames ({frames[0]}–{frames[-1]}) |\n",
+        readme,
+    )
+    readme = re.sub(
+        r"## Where the start masks come from\n.*?(?=## The labelling rule)",
+        "## Where the start masks come from\n\n" + a.notes.strip() + "\n\n"
+        f"Start-mask porosity is **{a.start_porosity:.3f}** (Ferner et al. 2024 published "
+        f"{a.published} for this sample).\n\n",
+        readme,
+        flags=re.S,
+    )
     shared_txt = ", ".join(str(z) for z in shared[:3]) + ", …, " + str(shared[-1])
     readme = re.sub(r"On the 12 \*\*shared\*\* frames \([^)]*\)", f"On the 12 **shared** frames ({shared_txt})", readme)
     readme = re.sub(r"Ferner et al\. \(2024\) report 0\.417\.", f"Ferner et al. (2024) report {a.published}.", readme)

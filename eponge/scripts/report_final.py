@@ -13,6 +13,7 @@ For each run in runs/final_models (and nnU-Net, from its saved predictions):
 
     python eponge/scripts/report_final.py     # -> runs/final_models/report/{results.json, results.md, preds/}
 """
+
 import argparse
 import json
 import sys
@@ -20,18 +21,18 @@ import time
 from pathlib import Path
 
 import numpy as np
-import torch
 from scipy import ndimage as ndi
 from skimage.filters import threshold_otsu
 
 sys.path.insert(0, str(Path(__file__).parent))
-import train_final as TF  # noqa: E402
-from eponge import ferner as FE  # noqa: E402
-from eponge import simulate as SIM  # noqa: E402
-from eponge.inference import _device, predict_probs, segment_stack  # noqa: E402
-from eponge.metrics import analyze  # noqa: E402
-from eponge.models import count_parameters, load_checkpoint  # noqa: E402
-from eponge.preprocess import normalize  # noqa: E402
+import train_final as TF
+
+from eponge import ferner as FE
+from eponge import simulate as SIM
+from eponge.inference import _device, predict_probs, segment_stack
+from eponge.metrics import analyze
+from eponge.models import count_parameters, load_checkpoint
+from eponge.preprocess import normalize
 
 RUNS = TF.ROOT.parent / "runs/final_models"
 OUT = RUNS / "report"
@@ -51,33 +52,39 @@ def miou_from(cm):
 
 def pore_iou_in_roi(cm):
     """Pore IoU over pixels inside the true layer (solid/pore rows), as evaluate_frames reports it."""
-    tp = cm[1, 1]; fp = cm[0, 1]; fn = cm[1, 0] + cm[1, 2]
+    tp = cm[1, 1]
+    fp = cm[0, 1]
+    fn = cm[1, 0] + cm[1, 2]
     return float(tp / max(tp + fp + fn, 1))
 
 
 def physics(cls):
     a = analyze(cls, pixel_nm=6.0, compute_tortuosity=True)
     t = a.get("tortuosity", {}).get("through_plane_y", {})
-    return {"porosity": a["porosity"], "d50_nm": a["pore_size_nm"].get("d50"),
-            "specific_surface_per_um": a["specific_surface_per_um"],
-            "connected_pore_fraction": a["connectivity"].get("largest_fraction"),
-            "tortuosity_through_plane": t.get("tau") if isinstance(t, dict) else None}
+    return {
+        "porosity": a["porosity"],
+        "d50_nm": a["pore_size_nm"].get("d50"),
+        "specific_surface_per_um": a["specific_surface_per_um"],
+        "connected_pore_fraction": a["connectivity"].get("largest_fraction"),
+        "tortuosity_through_plane": t.get("tau") if isinstance(t, dict) else None,
+    }
 
 
 def twin_volumes(gan_run=None, geometry="comp_full"):
     z = np.load(TF.ROOT / "runs/slicegan/volumes.npz")
-    gan = [z[k] for k in sorted(z.files, key=lambda s: int(s.split("_")[1]))][12:]          # held out
+    gan = [z[k] for k in sorted(z.files, key=lambda s: int(s.split("_")[1]))][12:]  # held out
     cls = np.load(TF.ROOT / "runs/twin/comp_full_millnet_classes.npy")
     real = SIM.real_geometry(cls, range(250, 354), 2, depth=48, seed=77)
     vols, geos = [], gan + real
     G = None
     if gan_run:
         import twin_refiner as TR
+
         dev = _device(None)
         G = TR.load_G(dev, gan_run)
         rng = np.random.default_rng(9)
     for stack in TF.STACKS:
-        if geometry == "per_stack":                       # held-out volumes of the acquisition's own SliceGAN
+        if geometry == "per_stack":  # held-out volumes of the acquisition's own SliceGAN
             zz = np.load(TF.ROOT / f"runs/slicegan_{stack}/volumes.npz")
             geos = [zz[k] for k in sorted(zz.files, key=lambda s: int(s.split("_")[1]))][12:14]
             gan, real = geos, []
@@ -92,7 +99,7 @@ def twin_volumes(gan_run=None, geometry="comp_full"):
 
 
 def twin_pore_iou(pred_pore, truth, k):
-    p, t = pred_pore[k:len(truth) - k], truth[k:len(truth) - k].astype(bool)
+    p, t = pred_pore[k : len(truth) - k], truth[k : len(truth) - k].astype(bool)
     return float((p & t).sum() / max((p | t).sum(), 1))
 
 
@@ -108,7 +115,8 @@ def main():
     if a.out:
         OUT = Path(a.out)
     dev = _device(None)
-    OUT.mkdir(parents=True, exist_ok=True); (OUT / "preds").mkdir(exist_ok=True)
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / "preds").mkdir(exist_ok=True)
     data = {n: TF.load_stack(n) for n in TF.STACKS}
     tests = {n: [z for z in data[n][2]["test"] if z in data[n][1]][: (2 if a.smoke else None)] for n in TF.STACKS}
     rng = np.random.default_rng(0)
@@ -128,11 +136,14 @@ def main():
         for v in twins:
             sm = np.stack([ndi.gaussian_filter(f.astype(np.float32), 1) for f in v[kind]])
             tb[f"otsu{sfx}"].append(twin_pore_iou(sm < threshold_otsu(sm), v["truth"], 3))
-            tb[f"ferner_rule{sfx}"].append(twin_pore_iou(FE.segment(v[kind], streak=v["imaging"]["streak"], **fbest), v["truth"], 3))
+            tb[f"ferner_rule{sfx}"].append(
+                twin_pore_iou(FE.segment(v[kind], streak=v["imaging"]["streak"], **fbest), v["truth"], 3)
+            )
     res["twin_baselines"] = {k: float(np.mean(x)) for k, x in tb.items()}
 
-    runs = sorted(r for r in RUNS.iterdir() if (r / "summary.json").exists() and not r.name.startswith("_")
-                  and r.name != "report")
+    runs = sorted(
+        r for r in RUNS.iterdir() if (r / "summary.json").exists() and not r.name.startswith("_") and r.name != "report"
+    )
     if a.smoke:
         runs = runs[:2]
     for run in runs:
@@ -141,7 +152,8 @@ def main():
         entry = {"train_stacks": summ["args"].get("train_stacks"), "test": {}}
         preds_all = {}
         if (run / "best.pt").exists():
-            model, ck = load_checkpoint(run / "best.pt", dev); k = ck.get("k", 0)
+            model, ck = load_checkpoint(run / "best.pt", dev)
+            k = ck.get("k", 0)
             entry["params_M"] = count_parameters(model) / 1e6
             for n in test_stacks:
                 t0 = time.time()
@@ -151,7 +163,7 @@ def main():
             # exact truth on the twin (pore vs solid decision; twin volumes contain no "outside");
             # main models only (seed 0, all stacks) to bound the run time
             do_twin = run.name.endswith("_s0") and not run.name.startswith(("loso_", "abl_"))
-            for kind in (kinds if do_twin else []):
+            for kind in kinds if do_twin else []:
                 sfx = "" if kind == "images" else "_gan"
                 ious = []
                 for v in twins:
@@ -163,24 +175,40 @@ def main():
                         pp.append(pr[1] > pr[0])
                     ious.append(twin_pore_iou(np.stack(pp), v["truth"], 3))
                 entry[f"twin{sfx}_pore_iou"] = float(np.mean(ious))
-                entry[f"twin{sfx}_pore_iou_by_stack"] = {s: float(np.mean([i for i, v in zip(ious, twins) if v["stack"] == s])) for s in TF.STACKS}
-        elif (run / "preds.npz").exists():                                  # nnU-Net
-            z = np.load(run / "preds.npz"); preds_all = {n: z[n] for n in test_stacks if n in z.files}
+                entry[f"twin{sfx}_pore_iou_by_stack"] = {
+                    s: float(np.mean([i for i, v in zip(ious, twins, strict=False) if v["stack"] == s]))
+                    for s in TF.STACKS
+                }
+        elif (run / "preds.npz").exists():  # nnU-Net
+            z = np.load(run / "preds.npz")
+            preds_all = {n: z[n] for n in test_stacks if n in z.files}
         for n, cls in preds_all.items():
             np.save(OUT / "preds" / f"{run.name}_{n}.npy", cls.astype(np.uint8))
             gts = [data[n][1][zz] for zz in tests[n]]
-            cms = np.stack([confusion(p, g) for p, g in zip(cls, gts)])
+            cms = np.stack([confusion(p, g) for p, g in zip(cls, gts, strict=False)])
             tot = cms.sum(0)
             boot = np.array([miou_from(cms[i].sum(0)) for i in boot_idx[n]])
-            pr = [float((p[g != 2] == 1).mean()) for p, g in zip(cls, gts)]
+            pr = [float((p[g != 2] == 1).mean()) for p, g in zip(cls, gts, strict=False)]
             gp = [float((g[g != 2] == 1).mean()) for g in gts]
-            entry["test"][n] = {"mean_iou": miou_from(tot), "mean_iou_ci95": np.percentile(boot, [2.5, 97.5]).tolist(),
-                                "pore_iou": pore_iou_in_roi(tot),
-                                "layer_iou": float(((tot[:2, :2].sum()) / max(tot[:2, :2].sum() + tot[:2, 2].sum() + tot[2, :2].sum(), 1))),
-                                "porosity_error": float(np.mean(np.abs(np.array(pr) - np.array(gp)))),
-                                "physics": physics(cls), "_cms": cms.tolist()}
+            entry["test"][n] = {
+                "mean_iou": miou_from(tot),
+                "mean_iou_ci95": np.percentile(boot, [2.5, 97.5]).tolist(),
+                "pore_iou": pore_iou_in_roi(tot),
+                "layer_iou": float(
+                    (tot[:2, :2].sum()) / max(tot[:2, :2].sum() + tot[:2, 2].sum() + tot[2, :2].sum(), 1)
+                ),
+                "porosity_error": float(np.mean(np.abs(np.array(pr) - np.array(gp)))),
+                "physics": physics(cls),
+                "_cms": cms.tolist(),
+            }
         res["models"][run.name] = entry
-        print(run.name, {n: round(v["mean_iou"], 4) for n, v in entry["test"].items()}, "twin", entry.get("twin_pore_iou"), flush=True)
+        print(
+            run.name,
+            {n: round(v["mean_iou"], 4) for n, v in entry["test"].items()},
+            "twin",
+            entry.get("twin_pore_iou"),
+            flush=True,
+        )
 
     # paired bootstrap vs the reference model
     ref = res["models"].get(a.ref)
@@ -190,24 +218,36 @@ def main():
                 continue
             c1, c0 = np.array(t["_cms"]), np.array(ref["test"][n]["_cms"])
             d = np.array([miou_from(c1[i].sum(0)) - miou_from(c0[i].sum(0)) for i in boot_idx[n]])
-            t[f"diff_vs_{a.ref}"] = {"mean": float(t["mean_iou"] - ref["test"][n]["mean_iou"]),
-                                     "ci95": np.percentile(d, [2.5, 97.5]).tolist(), "p_better": float((d > 0).mean())}
+            t[f"diff_vs_{a.ref}"] = {
+                "mean": float(t["mean_iou"] - ref["test"][n]["mean_iou"]),
+                "ci95": np.percentile(d, [2.5, 97.5]).tolist(),
+                "p_better": float((d > 0).mean()),
+            }
     for e in res["models"].values():
         for t in e["test"].values():
             t.pop("_cms", None)
     (OUT / "results.json").write_text(json.dumps(res, indent=1, default=float))
 
     # markdown table (all-stack models)
-    lines = ["| model | params (M) | s/slice | comp mIoU | uncomp mIoU | pristine mIoU | mean | physics-twin pore IoU | GAN-twin pore IoU |",
-             "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
-    for name, e in sorted(res["models"].items(), key=lambda kv: -np.mean([t["mean_iou"] for t in kv[1]["test"].values()] or [0])):
+    lines = [
+        "| model | params (M) | s/slice | comp mIoU | uncomp mIoU | pristine mIoU | mean | physics-twin pore IoU | GAN-twin pore IoU |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for name, e in sorted(
+        res["models"].items(), key=lambda kv: -np.mean([t["mean_iou"] for t in kv[1]["test"].values()] or [0])
+    ):
         if e.get("train_stacks", "comp,uncomp,pristine") != "comp,uncomp,pristine" or len(e["test"]) < 3:
             continue
         m = [e["test"][n]["mean_iou"] for n in TF.STACKS]
-        lines.append(f"| {name} | {e.get('params_M', float('nan')):.1f} | {e.get('sec_per_slice', float('nan')):.2f} | "
-                     + " | ".join(f"{e['test'][n]['mean_iou']:.4f}" for n in TF.STACKS)
-                     + f" | {np.mean(m):.4f} | {e.get('twin_pore_iou', float('nan')):.4f} | {e.get('twin_gan_pore_iou', float('nan')):.4f} |")
-    lines += ["", "Twin baselines (exact truth): " + ", ".join(f"{k} {v:.4f}" for k, v in res["twin_baselines"].items())]
+        lines.append(
+            f"| {name} | {e.get('params_M', float('nan')):.1f} | {e.get('sec_per_slice', float('nan')):.2f} | "
+            + " | ".join(f"{e['test'][n]['mean_iou']:.4f}" for n in TF.STACKS)
+            + f" | {np.mean(m):.4f} | {e.get('twin_pore_iou', float('nan')):.4f} | {e.get('twin_gan_pore_iou', float('nan')):.4f} |"
+        )
+    lines += [
+        "",
+        "Twin baselines (exact truth): " + ", ".join(f"{k} {v:.4f}" for k, v in res["twin_baselines"].items()),
+    ]
     (OUT / "results.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
 

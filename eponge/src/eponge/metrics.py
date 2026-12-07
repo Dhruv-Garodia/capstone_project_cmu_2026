@@ -48,8 +48,9 @@ def local_thickness(pore: np.ndarray, max_radius: int | None = None) -> np.ndarr
     return out
 
 
-def pore_size_distribution(pore: np.ndarray, roi: np.ndarray | None = None, bins: int = 30,
-                           pixel_nm: float = 1.0) -> dict:
+def pore_size_distribution(
+    pore: np.ndarray, roi: np.ndarray | None = None, bins: int = 30, pixel_nm: float = 1.0
+) -> dict:
     """Volume-weighted pore size distribution from local thickness (porespy convention)."""
     lt = local_thickness(pore)
     vals = lt[pore & (roi if roi is not None else True)] * pixel_nm
@@ -168,22 +169,28 @@ def tortuosity_factor(pore: np.ndarray, axis: int = 0, max_iter: int = 4000) -> 
             sel = [c[inside] for c in nb]
             nbi[inside] = idx[tuple(sel)]
             conn = nbi >= 0
-            rows.append(me[conn]); cols.append(nbi[conn]); vals.append(-np.ones(conn.sum()))
+            rows.append(me[conn])
+            cols.append(nbi[conn])
+            vals.append(-np.ones(conn.sum()))
             diag[me[conn]] += 1
             if ax == 0:
                 # Dirichlet faces: half-cell to the boundary (conductance 2)
                 at_face = ~inside
                 if step == -1:
-                    diag[me[at_face]] += 2; b[me[at_face]] += 2 * 1.0
+                    diag[me[at_face]] += 2
+                    b[me[at_face]] += 2 * 1.0
                 else:
                     diag[me[at_face]] += 2
-    A = sparse.csr_matrix((np.concatenate(vals + [diag]),
-                           (np.concatenate(rows + [np.arange(n)]), np.concatenate(cols + [np.arange(n)]))),
-                          shape=(n, n))
+    A = sparse.csr_matrix(
+        (np.concatenate([*vals, diag]), (np.concatenate([*rows, np.arange(n)]), np.concatenate([*cols, np.arange(n)]))),
+        shape=(n, n),
+    )
     if n < 250_000 and pore.ndim == 2:
         c = spsolve(A.tocsc(), b)
     else:
-        c, _ = cg(A, b, maxiter=max_iter, rtol=1e-6) if "rtol" in cg.__code__.co_varnames else cg(A, b, maxiter=max_iter)
+        c, _ = (
+            cg(A, b, maxiter=max_iter, rtol=1e-6) if "rtol" in cg.__code__.co_varnames else cg(A, b, maxiter=max_iter)
+        )
     conc = np.zeros(shape)
     conc[active] = c
     inflow = (2 * (1.0 - conc[0][active[0]])).sum()
@@ -239,8 +246,13 @@ def depth_profile(pore: np.ndarray, roi: np.ndarray, bins: int = 20) -> dict:
     }
 
 
-def rev_curve(pore: np.ndarray, roi: np.ndarray | None = None, sizes=(16, 32, 64, 96, 128, 192, 256),
-              n_samples: int = 40, seed: int = 0) -> dict:
+def rev_curve(
+    pore: np.ndarray,
+    roi: np.ndarray | None = None,
+    sizes=(16, 32, 64, 96, 128, 192, 256),
+    n_samples: int = 40,
+    seed: int = 0,
+) -> dict:
     """Representative elementary volume: porosity mean/std of random boxes of growing size."""
     rng = np.random.default_rng(seed)
     roi = np.ones_like(pore, bool) if roi is None else roi
@@ -252,14 +264,16 @@ def rev_curve(pore: np.ndarray, roi: np.ndarray | None = None, sizes=(16, 32, 64
         for _ in range(n_samples * 4):
             y = rng.integers(0, pore.shape[-2] - s + 1)
             x = rng.integers(0, pore.shape[-1] - s + 1)
-            r = roi[..., y:y + s, x:x + s]
+            r = roi[..., y : y + s, x : x + s]
             if r.mean() < 0.999:
                 continue
-            vals.append(pore[..., y:y + s, x:x + s].mean())
+            vals.append(pore[..., y : y + s, x : x + s].mean())
             if len(vals) >= n_samples:
                 break
         if len(vals) >= 5:
-            out["size"].append(int(s)); out["mean"].append(float(np.mean(vals))); out["std"].append(float(np.std(vals)))
+            out["size"].append(int(s))
+            out["mean"].append(float(np.mean(vals)))
+            out["std"].append(float(np.std(vals)))
     return out
 
 
@@ -274,24 +288,30 @@ def analyze(classes: np.ndarray, pixel_nm: float = 6.0, compute_tortuosity: bool
     psd = pore_size_distribution(pore, roi, pixel_nm=pixel_nm)
     psd.pop("_local_thickness", None)
     res["pore_size_nm"] = psd
-    ax_names = ["y_through_plane", "x_in_plane"] if classes.ndim == 2 else ["z_milling", "y_through_plane", "x_in_plane"]
+    ax_names = (
+        ["y_through_plane", "x_in_plane"] if classes.ndim == 2 else ["z_milling", "y_through_plane", "x_in_plane"]
+    )
     res["mean_chord_nm"] = {}
     for ax, name in enumerate(ax_names):
         pc = chord_lengths(pore, ax, roi)
         sc = chord_lengths(~pore & roi, ax, roi)
-        res["mean_chord_nm"][name] = {"pore": float(pc.mean() * pixel_nm) if pc.size else float("nan"),
-                                      "solid": float(sc.mean() * pixel_nm) if sc.size else float("nan")}
+        res["mean_chord_nm"][name] = {
+            "pore": float(pc.mean() * pixel_nm) if pc.size else float("nan"),
+            "solid": float(sc.mean() * pixel_nm) if sc.size else float("nan"),
+        }
     res["specific_surface_per_um"] = specific_surface(pore, roi, pixel_nm) * 1000.0
     res["connectivity"] = connectivity(pore, roi, axis=classes.ndim - 2)
     plane_roi = roi if classes.ndim == 2 else roi.all(0)
     if classes.ndim == 2:
         prof = depth_profile(pore, roi)
     else:
-        profs = [depth_profile(p, r) for p, r in zip(pore, roi)]
-        prof = {"depth": profs[0]["depth"],
-                "porosity": np.nanmean([p["porosity"] for p in profs], 0).tolist(),
-                "thickness_px_mean": float(np.mean([p["thickness_px_mean"] for p in profs])),
-                "thickness_px_std": float(np.mean([p["thickness_px_std"] for p in profs]))}
+        profs = [depth_profile(p, r) for p, r in zip(pore, roi, strict=False)]
+        prof = {
+            "depth": profs[0]["depth"],
+            "porosity": np.nanmean([p["porosity"] for p in profs], 0).tolist(),
+            "thickness_px_mean": float(np.mean([p["thickness_px_mean"] for p in profs])),
+            "thickness_px_std": float(np.mean([p["thickness_px_std"] for p in profs])),
+        }
     prof["thickness_nm_mean"] = prof["thickness_px_mean"] * pixel_nm
     res["depth_profile"] = prof
     res["rev"] = rev_curve(pore, roi)

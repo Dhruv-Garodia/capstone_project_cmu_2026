@@ -15,6 +15,7 @@ Every method is therefore reported on the full ROI and on that band.
 
     python eponge/scripts/boundary_porosity.py --masks ../runs/boundary_v7/corrected_masks
 """
+
 import argparse
 import csv
 import json
@@ -22,16 +23,17 @@ import re
 from pathlib import Path
 
 import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-import numpy as np  # noqa: E402
-import tifffile  # noqa: E402
-from PIL import Image  # noqa: E402
-from scipy import ndimage as ndi  # noqa: E402
-from skimage.filters import threshold_otsu  # noqa: E402
 
-from eponge.inference import segment_stack  # noqa: E402
-from eponge.models import load_checkpoint  # noqa: E402
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import tifffile
+from PIL import Image
+from scipy import ndimage as ndi
+from skimage.filters import threshold_otsu
+
+from eponge.inference import segment_stack
+from eponge.models import load_checkpoint
 
 ROOT = Path(__file__).resolve().parents[2]
 SESSIONS = [(0, 30), (31, 60), (61, 90), (91, 117)]
@@ -70,12 +72,12 @@ def main():
     masks = load_masks(a.masks)
     v2 = load_masks(ROOT / "data/annotations_v2")
     frames = list(masks)
-    stack = tifffile.imread(a.stack, key=range(0, max(frames) + 4))
+    stack = tifffile.imread(a.stack, key=range(max(frames) + 4))
     rois = {z: masks[z] != 128 for z in frames}
     roi_vals = np.concatenate([stack[z][rois[z]] for z in frames])
     t_global = float(threshold_otsu(roi_vals))
 
-    m2d, c2d = load_checkpoint(ROOT / "runs/millnet_k0/best.pt", a.device)
+    m2d, _c2d = load_checkpoint(ROOT / "runs/millnet_k0/best.pt", a.device)
     cls2d, _ = segment_stack(m2d, stack, 0, a.device, tta=True, frames=frames)
     # layer band: rows that are inside the ROI in (nearly) every column of every frame
     cover = np.min([r.mean(1) for r in rois.values()], axis=0)
@@ -95,16 +97,23 @@ def main():
         band = np.zeros_like(roi)
         band[y0:y1] = True
         band &= roi
-        lab_cls = {"annotated": lab == 0,
-                   "otsu_raw": img < threshold_otsu(img[roi]),
-                   "otsu_denoised": sm < threshold_otsu(sm[roi]),
-                   "otsu_global": img < t_global,
-                   "v2_labels": (v2[z] == 0) if z in v2 else None,
-                   "millnet2d_v2": cls2d[i] == 1,
-                   "millnet7_twin_wholeframe": clstw_whole[i] == 1}
-        r = {"frame": z, "roi_px": int(n), "band_px": int(band.sum()),
-             "label_threshold": t_lab, "label_threshold_agreement": float(agree),
-             "otsu_raw_T": float(threshold_otsu(img[roi]))}
+        lab_cls = {
+            "annotated": lab == 0,
+            "otsu_raw": img < threshold_otsu(img[roi]),
+            "otsu_denoised": sm < threshold_otsu(sm[roi]),
+            "otsu_global": img < t_global,
+            "v2_labels": (v2[z] == 0) if z in v2 else None,
+            "millnet2d_v2": cls2d[i] == 1,
+            "millnet7_twin_wholeframe": clstw_whole[i] == 1,
+        }
+        r = {
+            "frame": z,
+            "roi_px": int(n),
+            "band_px": int(band.sum()),
+            "label_threshold": t_lab,
+            "label_threshold_agreement": float(agree),
+            "otsu_raw_T": float(threshold_otsu(img[roi])),
+        }
         for k, pore in lab_cls.items():
             r[k] = float(pore[roi].mean()) if pore is not None else np.nan
             r[k + "_band"] = float(pore[band].mean()) if pore is not None else np.nan
@@ -124,30 +133,51 @@ def main():
         ok = ~np.isnan(vals)
         return float((vals[ok] * wts[ok]).sum() / wts[ok].sum())
 
-    base = ["annotated", "otsu_raw", "otsu_denoised", "otsu_global", "v2_labels", "millnet2d_v2", "millnet7_twin_wholeframe"]
+    base = [
+        "annotated",
+        "otsu_raw",
+        "otsu_denoised",
+        "otsu_global",
+        "v2_labels",
+        "millnet2d_v2",
+        "millnet7_twin_wholeframe",
+    ]
     methods = base + [m + "_band" for m in base] + ["millnet7_twin_band"]
-    summary = {"frames": len(rows), "global_otsu_T": t_global, "band_rows": [y0, y1],
-               "porosity": {k: pooled(k) for k in methods},
-               "fixed_threshold": {t: pooled(f"T{t}") for t in fixed},
-               "sessions": {}}
+    summary = {
+        "frames": len(rows),
+        "global_otsu_T": t_global,
+        "band_rows": [y0, y1],
+        "porosity": {k: pooled(k) for k in methods},
+        "fixed_threshold": {t: pooled(f"T{t}") for t in fixed},
+        "sessions": {},
+    }
     for s0, s1 in SESSIONS:
         rs = [r for r in rows if s0 <= r["frame"] <= s1]
         summary["sessions"][f"{s0}-{s1}"] = {
             "frames": len(rs),
             "label_threshold_median": float(np.median([r["label_threshold"] for r in rs])),
-            "label_threshold_range": [int(min(r["label_threshold"] for r in rs)), int(max(r["label_threshold"] for r in rs))],
+            "label_threshold_range": [
+                int(min(r["label_threshold"] for r in rs)),
+                int(max(r["label_threshold"] for r in rs)),
+            ],
             "label_agreement_mean": float(np.mean([r["label_threshold_agreement"] for r in rs])),
             "annotated_porosity": float(np.mean([r["annotated"] for r in rs])),
             "otsu_denoised_porosity": float(np.mean([r["otsu_denoised"] for r in rs])),
-            "millnet7_twin_band_porosity": float(np.mean([r["millnet7_twin_band"] for r in rs]))}
+            "millnet7_twin_band_porosity": float(np.mean([r["millnet7_twin_band"] for r in rs])),
+        }
     (out / "summary.json").write_text(json.dumps(summary, indent=1))
     print(json.dumps(summary, indent=1))
 
     # figure: porosity per frame by method, and porosity vs fixed threshold
     z = [r["frame"] for r in rows]
     fig, ax = plt.subplots(1, 3, figsize=(17, 4.6))
-    names = {"annotated": "annotated labels", "otsu_denoised": "Otsu (denoised)", "v2_labels": "Éponge v2 labels",
-             "millnet2d_v2": "MillNet 2D (v2)", "millnet7_twin_band": "MillNet 7-slice (twin), layer band"}
+    names = {
+        "annotated": "annotated labels",
+        "otsu_denoised": "Otsu (denoised)",
+        "v2_labels": "Éponge v2 labels",
+        "millnet2d_v2": "MillNet 2D (v2)",
+        "millnet7_twin_band": "MillNet 7-slice (twin), layer band",
+    }
     for k, lbl in names.items():
         ax[0].plot(z, [r[k] for r in rows], ".-", ms=3, lw=1, label=lbl)
     for s0, _ in SESSIONS[1:]:

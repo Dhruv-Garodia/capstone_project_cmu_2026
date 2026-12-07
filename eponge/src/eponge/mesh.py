@@ -33,8 +33,9 @@ def _viridis(t: np.ndarray) -> np.ndarray:
     return stops[i] * (1 - f) + stops[i + 1] * f
 
 
-def pore_mesh(pore: np.ndarray, spacing_nm=(6.0, 6.0, 6.0), smooth_sigma: float = 0.7,
-              target_faces: int = 400_000) -> dict:
+def pore_mesh(
+    pore: np.ndarray, spacing_nm=(6.0, 6.0, 6.0), smooth_sigma: float = 0.7, target_faces: int = 400_000
+) -> dict:
     """Mesh of the pore phase of a (Z, Y, X) boolean volume. Coordinates in nm, origin at the corner.
 
     The volume is padded with solid so the block is closed at its faces (a cut-away block).
@@ -56,22 +57,31 @@ def pore_mesh(pore: np.ndarray, spacing_nm=(6.0, 6.0, 6.0), smooth_sigma: float 
     mesh = trimesh.Trimesh(verts, faces, process=True)
     trimesh.smoothing.filter_taubin(mesh, lamb=0.5, nu=-0.53, iterations=8)
     if len(mesh.faces) > target_faces:
-        v, f = fast_simplification.simplify(mesh.vertices.astype(np.float32), mesh.faces.astype(np.int64),
-                                            target_reduction=1 - target_faces / len(mesh.faces))
+        v, f = fast_simplification.simplify(
+            mesh.vertices.astype(np.float32),
+            mesh.faces.astype(np.int64),
+            target_reduction=1 - target_faces / len(mesh.faces),
+        )
         mesh = trimesh.Trimesh(v, f, process=True)
 
     # sample attributes at the nearest pore voxel of each vertex
     idx = np.round(mesh.vertices / np.array(spacing_nm)).astype(int)
     for a in range(3):
         idx[:, a] = np.clip(idx[:, a], 0, pore.shape[a] - 1)
-    dist, (iz, iy, ix) = ndi.distance_transform_edt(~pore, return_indices=True)
+    _dist, (iz, iy, ix) = ndi.distance_transform_edt(~pore, return_indices=True)
     nz, ny, nx = iz[tuple(idx.T)], iy[tuple(idx.T)], ix[tuple(idx.T)]
     diam = lt[nz, ny, nx]
     perc_v = perc[nz, ny, nx]
-    return {"mesh": mesh, "diameter_nm": diam.astype(np.float32), "percolating": perc_v.astype(np.uint8),
-            "shape": pore.shape, "spacing_nm": list(map(float, spacing_nm)),
-            "porosity": float(pore.mean()), "percolating_fraction": float(perc.sum() / max(pore.sum(), 1)),
-            "n_clusters": int(n)}
+    return {
+        "mesh": mesh,
+        "diameter_nm": diam.astype(np.float32),
+        "percolating": perc_v.astype(np.uint8),
+        "shape": pore.shape,
+        "spacing_nm": list(map(float, spacing_nm)),
+        "porosity": float(pore.mean()),
+        "percolating_fraction": float(perc.sum() / max(pore.sum(), 1)),
+        "n_clusters": int(n),
+    }
 
 
 def save_glb(res: dict, path: str | Path, dmax: float | None = None) -> Path:
@@ -99,11 +109,20 @@ def save_web(res: dict, path_prefix: str | Path, extra_meta: dict | None = None)
     blobs = [q.tobytes(), f.tobytes(), d8.tobytes(), p8.tobytes()]
     prefix = Path(path_prefix)
     prefix.with_suffix(".bin").write_bytes(b"".join(blobs))
-    meta = {"n_vertices": int(len(v)), "n_faces": int(len(f)), "bbox_min_nm": lo.tolist(), "bbox_max_nm": hi.tolist(),
-            "axes": ["z_milling", "y_through_plane", "x_in_plane"], "diameter_max_nm": dmax,
-            "layout": ["pos_u16x3", "index_u32x3", "diameter_u8", "percolating_u8"],
-            "volume_shape": list(map(int, res["shape"])), "spacing_nm": res["spacing_nm"],
-            "porosity": res["porosity"], "percolating_fraction": res["percolating_fraction"],
-            "n_clusters": res["n_clusters"], **(extra_meta or {})}
+    meta = {
+        "n_vertices": len(v),
+        "n_faces": len(f),
+        "bbox_min_nm": lo.tolist(),
+        "bbox_max_nm": hi.tolist(),
+        "axes": ["z_milling", "y_through_plane", "x_in_plane"],
+        "diameter_max_nm": dmax,
+        "layout": ["pos_u16x3", "index_u32x3", "diameter_u8", "percolating_u8"],
+        "volume_shape": list(map(int, res["shape"])),
+        "spacing_nm": res["spacing_nm"],
+        "porosity": res["porosity"],
+        "percolating_fraction": res["percolating_fraction"],
+        "n_clusters": res["n_clusters"],
+        **(extra_meta or {}),
+    }
     prefix.with_suffix(".json").write_text(json.dumps(meta, indent=1))
     return meta

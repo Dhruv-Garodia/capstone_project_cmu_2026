@@ -20,6 +20,7 @@ Pore/solid labels of the input are kept wherever the region is unchanged.
 
     python eponge/scripts/clean_boundary.py --masks ../runs/uncomp/initial_masks --stack uncomp_full.tif --out ../runs/uncomp/boundary
 """
+
 import argparse
 import json
 import re
@@ -32,7 +33,7 @@ from scipy import ndimage as ndi
 
 
 def disk(r):
-    y, x = np.mgrid[-r:r + 1, -r:r + 1]
+    y, x = np.mgrid[-r : r + 1, -r : r + 1]
     return x * x + y * y <= r * r
 
 
@@ -44,15 +45,25 @@ def main():
     ap.add_argument("--radius", type=int, default=2, help="slices each side for the consensus (2 = 5 slices)")
     ap.add_argument("--pore-below", type=float, default=140.0)
     ap.add_argument("--max-hole", type=int, default=400, help="largest enclosed outside region filled (px)")
-    ap.add_argument("--side-band", type=int, default=0,
-                    help="px from each side of the layer in which thin strips are removed (0 = off)")
-    ap.add_argument("--side-open-radius", type=int, default=8,
-                    help="strips narrower than about twice this radius are removed in the side bands")
+    ap.add_argument(
+        "--side-band",
+        type=int,
+        default=0,
+        help="px from each side of the layer in which thin strips are removed (0 = off)",
+    )
+    ap.add_argument(
+        "--side-open-radius",
+        type=int,
+        default=8,
+        help="strips narrower than about twice this radius are removed in the side bands",
+    )
     a = ap.parse_args()
     out = Path(a.out)
     (out / "corrected_masks").mkdir(parents=True, exist_ok=True)
-    masks = {int(re.fullmatch(r"slice_(\d+)\.png", p.name).group(1)): np.array(Image.open(p))
-             for p in Path(a.masks).glob("slice_*.png")}
+    masks = {
+        int(re.fullmatch(r"slice_(\d+)\.png", p.name).group(1)): np.array(Image.open(p))
+        for p in Path(a.masks).glob("slice_*.png")
+    }
     frames = sorted(masks)
     stack = tifffile.imread(a.stack, key=frames)
     roi = np.stack([masks[z] != 128 for z in frames])
@@ -65,19 +76,19 @@ def main():
         lab, n = ndi.label(r)
         if n:
             r = lab == (int(np.argmax(np.bincount(lab.ravel())[1:])) + 1)
-        if a.side_band:                               # thin tongues climbing the trench walls / cap
+        if a.side_band:  # thin tongues climbing the trench walls / cap
             cols = np.nonzero(r.any(0))[0]
             if len(cols):
                 opened = ndi.binary_opening(r, disk(a.side_open_radius))
                 band = np.zeros_like(r)
-                band[:, cols.min():cols.min() + a.side_band] = True
-                band[:, max(cols.max() - a.side_band + 1, 0):cols.max() + 1] = True
+                band[:, cols.min() : cols.min() + a.side_band] = True
+                band[:, max(cols.max() - a.side_band + 1, 0) : cols.max() + 1] = True
                 r = np.where(band, opened, r)
                 lab, n = ndi.label(r)
                 if n:
                     r = lab == (int(np.argmax(np.bincount(lab.ravel())[1:])) + 1)
         outside = ~r
-        ol, on = ndi.label(outside)
+        ol, _on = ndi.label(outside)
         border = np.unique(np.r_[ol[0], ol[-1], ol[:, 0], ol[:, -1]])
         sizes = np.bincount(ol.ravel())
         small = np.nonzero(sizes < a.max_hole)[0]
@@ -92,18 +103,30 @@ def main():
         m[newin] = np.where(sm[newin] < a.pore_below, 0, 255)
         Image.fromarray(m).save(out / "corrected_masks" / f"slice_{z:04d}.png")
         o = old != 128
-        rows.append({"frame": z, "added": float((r & ~o).sum() / o.sum()), "removed": float((o & ~r).sum() / o.sum()),
-                     "enclosed_filled_px": int(enclosed.sum())})
-    dice = lambda A, B: 2 * (A & B).sum() / (A.sum() + B.sum())
+        rows.append(
+            {
+                "frame": z,
+                "added": float((r & ~o).sum() / o.sum()),
+                "removed": float((o & ~r).sum() / o.sum()),
+                "enclosed_filled_px": int(enclosed.sum()),
+            }
+        )
+
+    def dice(A, B):
+        return 2 * (A & B).sum() / (A.sum() + B.sum())
+
     after = np.stack([np.array(Image.open(out / "corrected_masks" / f"slice_{z:04d}.png")) != 128 for z in frames])
     adj = [(frames[i], frames[i + 1]) for i in range(len(frames) - 1) if frames[i + 1] - frames[i] == 1]
     idx = {z: i for i, z in enumerate(frames)}
-    summary = {"frames": len(frames), "radius": a.radius,
-               "mean_added": float(np.mean([r["added"] for r in rows])),
-               "mean_removed": float(np.mean([r["removed"] for r in rows])),
-               "max_changed": float(max(r["added"] + r["removed"] for r in rows)),
-               "neighbour_roi_dice_before": float(np.mean([dice(roi[idx[p]], roi[idx[q]]) for p, q in adj])),
-               "neighbour_roi_dice_after": float(np.mean([dice(after[idx[p]], after[idx[q]]) for p, q in adj]))}
+    summary = {
+        "frames": len(frames),
+        "radius": a.radius,
+        "mean_added": float(np.mean([r["added"] for r in rows])),
+        "mean_removed": float(np.mean([r["removed"] for r in rows])),
+        "max_changed": float(max(r["added"] + r["removed"] for r in rows)),
+        "neighbour_roi_dice_before": float(np.mean([dice(roi[idx[p]], roi[idx[q]]) for p, q in adj])),
+        "neighbour_roi_dice_after": float(np.mean([dice(after[idx[p]], after[idx[q]]) for p, q in adj])),
+    }
     (out / "summary.json").write_text(json.dumps({**summary, "per_frame": rows}, indent=1))
     print(json.dumps(summary, indent=1))
 

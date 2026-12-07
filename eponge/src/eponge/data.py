@@ -24,9 +24,20 @@ def context_stack(stack: np.ndarray, z: int, k: int) -> np.ndarray:
 
 
 class CropDataset(Dataset):
-    def __init__(self, stack: np.ndarray, labels: dict[int, np.ndarray], frames: list[int], k: int = 0,
-                 crop: int = 256, n_samples: int = 4000, augment: bool = True, seed: int = 0,
-                 stats: bool = False, n_quant: int = 16, scale_range=(0.6, 1.6)):
+    def __init__(
+        self,
+        stack: np.ndarray,
+        labels: dict[int, np.ndarray],
+        frames: list[int],
+        k: int = 0,
+        crop: int = 256,
+        n_samples: int = 4000,
+        augment: bool = True,
+        seed: int = 0,
+        stats: bool = False,
+        n_quant: int = 16,
+        scale_range=(0.6, 1.6),
+    ):
         self.norm = np.stack([normalize(f) for f in stack]).astype(np.float32)  # per-frame normalisation
         self.stats, self.scale_range = stats, scale_range
         if stats:  # whole-frame grey-level quantiles, for models with global histogram conditioning
@@ -47,12 +58,12 @@ class CropDataset(Dataset):
         lab = self.labels[z]
         lo, hi = self.scale_range
         scale = float(np.exp(rng.uniform(np.log(lo), np.log(hi)))) if self.augment else 1.0
-        src = int(round(self.crop / scale))
+        src = round(self.crop / scale)
         src = min(src, lab.shape[0], lab.shape[1])
         y = rng.integers(0, lab.shape[0] - src + 1)
         x = rng.integers(0, lab.shape[1] - src + 1)
-        im = torch.from_numpy(np.ascontiguousarray(img[:, y:y + src, x:x + src]))[None]
-        lb = torch.from_numpy(np.ascontiguousarray(lab[y:y + src, x:x + src]).astype(np.int64))[None, None].float()
+        im = torch.from_numpy(np.ascontiguousarray(img[:, y : y + src, x : x + src]))[None]
+        lb = torch.from_numpy(np.ascontiguousarray(lab[y : y + src, x : x + src]).astype(np.int64))[None, None].float()
         if src != self.crop:
             im = F.interpolate(im, size=(self.crop, self.crop), mode="bilinear", align_corners=False)
             lb = F.interpolate(lb, size=(self.crop, self.crop), mode="nearest")
@@ -63,7 +74,7 @@ class CropDataset(Dataset):
                 im, lb = im[:, :, ::-1], lb[:, ::-1]
             im, q = self._intensity(im, rng, q)
         out = (torch.from_numpy(np.ascontiguousarray(im)), torch.from_numpy(np.ascontiguousarray(lb)))
-        return out + (torch.from_numpy(np.clip(q, 0, 1).astype(np.float32)),) if self.stats else out
+        return (*out, torch.from_numpy(np.clip(q, 0, 1).astype(np.float32))) if self.stats else out
 
     @staticmethod
     def _intensity(im: np.ndarray, rng, q=None):

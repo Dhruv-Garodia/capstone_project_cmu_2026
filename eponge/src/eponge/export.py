@@ -30,7 +30,8 @@ def export_web_weights(ckpt_path: str | Path, out_dir: str | Path) -> dict:
     ``conv1``, ``conv2`` and optional ``skip`` (1x1), then ``head``.
     """
     model, ckpt = load_checkpoint(ckpt_path, "cpu")
-    out_dir = Path(out_dir); out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
     tensors, layers = [], []
 
     def add(name, conv, bn):
@@ -61,35 +62,54 @@ def export_web_weights(ckpt_path: str | Path, out_dir: str | Path) -> dict:
         add("head_roi", model.head_roi, None)
         add("head_pore", model.head_pore, None)
         if model.use_stats:
-            add_raw("film.0.weight", model.film[0].weight); add_raw("film.0.bias", model.film[0].bias)
-            add_raw("film.2.weight", model.film[2].weight); add_raw("film.2.bias", model.film[2].bias)
+            add_raw("film.0.weight", model.film[0].weight)
+            add_raw("film.0.bias", model.film[0].bias)
+            add_raw("film.2.weight", model.film[2].weight)
+            add_raw("film.2.bias", model.film[2].bias)
         if model.use_axial:
             ax = model.axial
             for nm, att, ln in (("row", ax.row, ax.n1), ("col", ax.col, ax.n2)):
-                add_raw(f"{nm}.in_w", att.in_proj_weight); add_raw(f"{nm}.in_b", att.in_proj_bias)
-                add_raw(f"{nm}.out_w", att.out_proj.weight); add_raw(f"{nm}.out_b", att.out_proj.bias)
-                add_raw(f"{nm}.ln_w", ln.weight); add_raw(f"{nm}.ln_b", ln.bias)
+                add_raw(f"{nm}.in_w", att.in_proj_weight)
+                add_raw(f"{nm}.in_b", att.in_proj_bias)
+                add_raw(f"{nm}.out_w", att.out_proj.weight)
+                add_raw(f"{nm}.out_b", att.out_proj.bias)
+                add_raw(f"{nm}.ln_w", ln.weight)
+                add_raw(f"{nm}.ln_b", ln.bias)
     else:
         add("head", model.head, None)
     flat = np.concatenate(tensors).astype(np.float16)
     (out_dir / "weights.bin").write_bytes(flat.tobytes())
     extra = {}
     if arch == "millnet":
-        extra = {"chs": model.chs, "use_stats": model.use_stats, "use_axial": model.use_axial,
-                 "n_quant": model.n_quant, "heads": model.axial.row.num_heads if model.use_axial else 0}
-    manifest = {"config": model.config, "k": ckpt.get("k", 0), "layers": layers, "dtype": "float16", **extra,
-                "classes": ["solid", "pore", "outside_roi"], "normalization": "percentile 1-99 -> [0,1]",
-                "train_pixel_nm": 6.0, "val_metrics": {k: v for k, v in ckpt.get("val", {}).items()
-                                                       if isinstance(v, float)}}
+        extra = {
+            "chs": model.chs,
+            "use_stats": model.use_stats,
+            "use_axial": model.use_axial,
+            "n_quant": model.n_quant,
+            "heads": model.axial.row.num_heads if model.use_axial else 0,
+        }
+    manifest = {
+        "config": model.config,
+        "k": ckpt.get("k", 0),
+        "layers": layers,
+        "dtype": "float16",
+        **extra,
+        "classes": ["solid", "pore", "outside_roi"],
+        "normalization": "percentile 1-99 -> [0,1]",
+        "train_pixel_nm": 6.0,
+        "val_metrics": {k: v for k, v in ckpt.get("val", {}).items() if isinstance(v, float)},
+    }
     (out_dir / "manifest.json").write_text(json.dumps(manifest))
     # reference input/output for numerical checks of the JS implementation
     g = torch.Generator().manual_seed(0)
     x = torch.rand(1, model.config["in_channels"], 96, 160, generator=g)
     with torch.no_grad():
         y = torch.softmax(model(x), 1)
-    np.save(out_dir / "_ref_input.npy", x.numpy()); np.save(out_dir / "_ref_probs.npy", y.numpy())
+    np.save(out_dir / "_ref_input.npy", x.numpy())
+    np.save(out_dir / "_ref_probs.npy", y.numpy())
     if getattr(model, "needs_stats", False) and model.use_stats:
         from .models.zoo import frame_quantiles
+
         np.save(out_dir / "_ref_stats.npy", frame_quantiles(x[:, 0], model.n_quant).numpy())
     return {"bytes": int(flat.nbytes), "n_layers": len(layers)}
 
@@ -99,15 +119,28 @@ def export_onnx(ckpt_path: str | Path, out_path: str | Path, opset: int = 17, ch
     cin = model.config["in_channels"]
     dummy = torch.rand(1, cin, 256, 256)
     out_path = Path(out_path)
-    torch.onnx.export(model, dummy, str(out_path), input_names=["image"], output_names=["logits"],
-                      dynamic_axes={"image": {0: "batch", 2: "height", 3: "width"},
-                                    "logits": {0: "batch", 2: "height", 3: "width"}},
-                      opset_version=opset, dynamo=False)
-    meta = {"config": model.config, "k": ckpt.get("k", 0), "multiple": model.multiple,
-            "classes": ["solid", "pore", "outside_roi"], "normalization": "percentile 1-99 -> [0,1]",
-            "train_pixel_nm": 6.0, "size_bytes": out_path.stat().st_size}
+    torch.onnx.export(
+        model,
+        dummy,
+        str(out_path),
+        input_names=["image"],
+        output_names=["logits"],
+        dynamic_axes={"image": {0: "batch", 2: "height", 3: "width"}, "logits": {0: "batch", 2: "height", 3: "width"}},
+        opset_version=opset,
+        dynamo=False,
+    )
+    meta = {
+        "config": model.config,
+        "k": ckpt.get("k", 0),
+        "multiple": model.multiple,
+        "classes": ["solid", "pore", "outside_roi"],
+        "normalization": "percentile 1-99 -> [0,1]",
+        "train_pixel_nm": 6.0,
+        "size_bytes": out_path.stat().st_size,
+    }
     if check:
         import onnxruntime as ort
+
         sess = ort.InferenceSession(str(out_path))
         x = torch.rand(1, cin, 320, 480)
         ref = model(x).detach().numpy()

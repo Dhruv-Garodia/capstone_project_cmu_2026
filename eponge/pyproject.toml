@@ -23,7 +23,7 @@ dependencies = [
 export = ["onnx>=1.15", "onnxruntime>=1.17", "onnxscript"]
 viz3d = ["plotly>=5.0"]
 napari = ["napari>=0.4.19"]
-dev = ["pytest>=7"]
+dev = ["pytest>=7", "ruff>=0.6"]
 
 [project.scripts]
 eponge = "eponge.cli:main"
@@ -33,3 +33,30 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 eponge = ["weights/*.pt", "weights/*.json"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+extend-exclude = ["src/eponge/weights"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "C4", "SIM", "PIE", "RUF"]
+ignore = [
+  "E741",    # short names such as l, I are conventional in the numerical code
+  "RUF001",  # Greek letters and other Unicode in strings and comments are intentional
+  "RUF002",
+  "RUF003",
+  "SIM108",  # ternaries are not always clearer than if/else
+]
+
+[tool.ruff.lint.per-file-ignores]
+"scripts/*.py" = ["E402"]  # scripts add their own folder to sys.path before importing siblings
+
+[tool.ruff.lint.pycodestyle]
+max-line-length = 140  # the formatter keeps code at 120; long example commands and messages may run to 140
+
+[tool.ruff.lint.isort]
+known-first-party = ["eponge"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -39,7 +39,7 @@ def test_tortuosity_blocked_is_inf():
 
 def test_local_thickness_disc():
     yy, xx = np.mgrid[:64, :64]
-    disc = (yy - 32) ** 2 + (xx - 32) ** 2 <= 10 ** 2
+    disc = (yy - 32) ** 2 + (xx - 32) ** 2 <= 10**2
     lt = M.local_thickness(disc)
     assert 18 <= np.median(lt[disc]) <= 22
 
@@ -48,6 +48,7 @@ def test_registration_recovers_drift():
     rng = np.random.default_rng(0)
     base = rng.random((128, 128)).astype(np.float32)
     from scipy import ndimage as ndi
+
     base = ndi.gaussian_filter(base, 2)
     stack = np.stack([ndi.shift(base, (-1.0 * k, 0.0), mode="wrap") for k in range(5)])
     s = estimate_shifts(stack)
@@ -75,6 +76,7 @@ def test_unet_shapes():
     m = UNet(5, 3, base=8, depth=3, max_ch=32).eval()
     x = np.random.rand(1, 5, 64, 96).astype(np.float32)
     import torch
+
     assert m(torch.from_numpy(x)).shape == (1, 3, 64, 96)
 
 
@@ -89,7 +91,9 @@ def test_analyze_runs():
 
 def test_millnet_shift_and_probabilities():
     import torch
+
     from eponge.models.zoo import MillNet, _shift_y
+
     img = torch.arange(12.0).reshape(1, 4, 3)
     assert torch.equal(_shift_y(img, 1)[0, 1], img[0, 0]) and torch.equal(_shift_y(img, 1)[0, 0], img[0, 0])
     assert torch.equal(_shift_y(img, -1)[0, 0], img[0, 1]) and torch.equal(_shift_y(img, -1)[0, 3], img[0, 3])
@@ -105,14 +109,16 @@ def test_millnet_shift_and_probabilities():
 def test_millnet_streak_bank_aligns_sliding_material():
     """A feature sliding 1 px/slice down is static in the s = -1 hypothesis channels (s compensates -s px/slice)."""
     import torch
+
     from eponge.models.zoo import MillNet
+
     m = MillNet(7, base=8, depth=3, max_ch=32, use_stats=False, use_axial=False)
     x = torch.zeros(1, 7, 32, 8)
     for i, z in enumerate(range(-3, 4)):
-        x[0, i, 10 + z] = 1.0          # bright row moving down one row per slice
+        x[0, i, 10 + z] = 1.0  # bright row moving down one row per slice
     f = m.features_in(x)
     per = 2 * m.k + 3
     for s_idx, s in enumerate(m.streaks):
-        aligned = f[0, 1 + s_idx * per: 1 + s_idx * per + 2 * m.k]
+        aligned = f[0, 1 + s_idx * per : 1 + s_idx * per + 2 * m.k]
         static = all(torch.equal(a, x[0, 3]) for a in aligned)
         assert static == (s == -1)

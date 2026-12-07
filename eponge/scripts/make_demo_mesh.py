@@ -52,21 +52,25 @@ def main():
     col_por = (cls[:, rs, cs] == 1).mean((0, 1))
     win = np.convolve(col_por, np.ones(width) / width, mode="valid")
     c0 = cs.start + int(np.argmin(np.abs(win - layer_por)))
-    pore = cls[:, rs, c0:c0 + width] == 1
+    pore = cls[:, rs, c0 : c0 + width] == 1
     print(f"volume {pore.shape} (z, y, x) porosity {pore.mean():.3f} (whole layer {layer_por:.3f})", flush=True)
 
     res = MS.pore_mesh(pore, spacing_nm=(6.0, 6.0, 6.0))
-    tau = M.tortuosity_factor(pore[:, :, :min(240, width)], axis=1)
+    tau = M.tortuosity_factor(pore[:, :, : min(240, width)], axis=1)
     psd = M.pore_size_distribution(pore, pixel_nm=6.0)
     out = Path(a.out)
     extra = {
         "source": f"comp_full.tif frames {a.first}-{a.first + a.n - 1}, rows {rs.start}-{rs.stop}, columns {c0}-{c0 + width}",
-        "layer_porosity": layer_por, "tau_through_plane": tau["tau"], "d50_nm": psd["d50"],
-        "note": (f"{a.n} consecutive slices of comp_full (frames {a.first}–{a.first + a.n - 1}, "
-                 f"{a.n * 6 / 1000:.2f} µm of milling) segmented by the 2D model and stacked as acquired. "
-                 f"Window {width}×{rs.stop - rs.start} px inside the layer, chosen to match the whole layer's porosity. "
-                 f"Porosity {pore.mean():.3f}, median pore diameter {psd['d50']:.0f} nm, through-plane tortuosity "
-                 f"τ = {tau['tau']:.2f}, {100 * res['percolating_fraction']:.0f} % of pore volume connects top and bottom."),
+        "layer_porosity": layer_por,
+        "tau_through_plane": tau["tau"],
+        "d50_nm": psd["d50"],
+        "note": (
+            f"{a.n} consecutive slices of comp_full (frames {a.first}–{a.first + a.n - 1}, "
+            f"{a.n * 6 / 1000:.2f} µm of milling) segmented by the 2D model and stacked as acquired. "
+            f"Window {width}×{rs.stop - rs.start} px inside the layer, chosen to match the whole layer's porosity. "
+            f"Porosity {pore.mean():.3f}, median pore diameter {psd['d50']:.0f} nm, through-plane tortuosity "
+            f"τ = {tau['tau']:.2f}, {100 * res['percolating_fraction']:.0f} % of pore volume connects top and bottom."
+        ),
     }
     meta = MS.save_web(res, out / "pore_mesh", extra)
     MS.save_glb(res, out / "pore_mesh.glb")

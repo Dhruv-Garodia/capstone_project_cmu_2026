@@ -6,7 +6,7 @@ padded to a multiple of it at inference (``inference.predict_probs`` does this).
 
 =================  ==========================================================================
 ``resunet``        Éponge residual U-Net (this project), 2.4 M params, browser-deployable.
-``unet_garodia``   D. Garodia's 2.5D U-Net (pore_pipeline/unet/model.py), 3-class head.
+``unet_garodia``   the team's 2.5D U-Net from pore_pipeline/unet/model.py, 3-class head.
 ``transunet``      TransUNet (Chen et al. 2021, arXiv:2102.04306): R50 + ViT-B/16 hybrid
                    encoder pretrained on ImageNet-21k, cascaded upsampler (CUP) with skips.
 ``segformer``      SegFormer (Xie et al. 2021) with a MiT-B2 encoder (ImageNet), all-MLP decoder.
@@ -25,10 +25,16 @@ import torch.nn.functional as F
 from .unet import UNet as ResUNet
 
 
-# ------------------------------------------------------------------------- Garodia U-Net
+# ------------------------------------------------------------- team 2.5D U-Net (pore_pipeline)
 def _block(cin, cout):
-    return nn.Sequential(nn.Conv2d(cin, cout, 3, padding=1, bias=False), nn.BatchNorm2d(cout), nn.ReLU(inplace=True),
-                         nn.Conv2d(cout, cout, 3, padding=1, bias=False), nn.BatchNorm2d(cout), nn.ReLU(inplace=True))
+    return nn.Sequential(
+        nn.Conv2d(cin, cout, 3, padding=1, bias=False),
+        nn.BatchNorm2d(cout),
+        nn.ReLU(inplace=True),
+        nn.Conv2d(cout, cout, 3, padding=1, bias=False),
+        nn.BatchNorm2d(cout),
+        nn.ReLU(inplace=True),
+    )
 
 
 class GarodiaUNet(nn.Module):
@@ -36,11 +42,13 @@ class GarodiaUNet(nn.Module):
 
     def __init__(self, in_channels: int, num_classes: int = 3, base: int = 32, depth: int = 4):
         super().__init__()
-        widths = [base * 2 ** i for i in range(depth + 1)]
-        self.down = nn.ModuleList(_block(cin, cout) for cin, cout in zip([in_channels] + widths[:-1], widths))
+        widths = [base * 2**i for i in range(depth + 1)]
+        self.down = nn.ModuleList(
+            _block(cin, cout) for cin, cout in zip([in_channels, *widths[:-1]], widths, strict=False)
+        )
         self.up = nn.ModuleList(_block(widths[i + 1] + widths[i], widths[i]) for i in reversed(range(depth)))
         self.head = nn.Conv2d(base, num_classes, 1)
-        self.multiple = 2 ** depth
+        self.multiple = 2**depth
 
     def forward(self, x):
         skips = []
@@ -86,15 +94,23 @@ class TransUNet(nn.Module):
     def __init__(self, in_channels: int = 1, num_classes: int = 3, pretrained: bool = True, img_size: int = 256):
         super().__init__()
         import timm
-        self.vit = timm.create_model("vit_base_r50_s16_224.orig_in21k", pretrained=pretrained, in_chans=in_channels,
-                                     img_size=img_size, dynamic_img_size=True, num_classes=0)
+
+        self.vit = timm.create_model(
+            "vit_base_r50_s16_224.orig_in21k",
+            pretrained=pretrained,
+            in_chans=in_channels,
+            img_size=img_size,
+            dynamic_img_size=True,
+            num_classes=0,
+        )
         for prm in self.vit.parameters():  # resized pretrained tensors (pos-embed, 1-channel stem) can be
             prm.data = prm.data.contiguous()  # non-contiguous views, which break MPS backward
         self.multiple = 16
         self.infer_tile = img_size  # ViT position embeddings were learned at this size: infer on tiles of it
         self.conv_more = _ConvBNReLU(768, 512)
-        self.dec = nn.ModuleList([_CUPBlock(512, 512, 256), _CUPBlock(256, 256, 128),
-                                  _CUPBlock(128, 64, 64), _CUPBlock(64, 0, 16)])
+        self.dec = nn.ModuleList(
+            [_CUPBlock(512, 512, 256), _CUPBlock(256, 256, 128), _CUPBlock(128, 64, 64), _CUPBlock(64, 0, 16)]
+        )
         self.head = nn.Conv2d(16, num_classes, 1)
 
     def forward(self, x):
@@ -107,7 +123,7 @@ class TransUNet(nn.Module):
         for i, stage in enumerate(bb.stages):
             y = stage(y)
             if i < len(bb.stages) - 1:
-                skips.append(y)            # 1/4 (256 ch), 1/8 (512 ch)
+                skips.append(y)  # 1/4 (256 ch), 1/8 (512 ch)
         if hasattr(bb, "norm"):
             y = bb.norm(y)
         tok = self.vit.patch_embed.proj(y)  # (B, 768, H/16, W/16)
@@ -117,7 +133,7 @@ class TransUNet(nn.Module):
         tok = self.vit.norm_pre(tok)
         tok = self.vit.blocks(tok)
         tok = self.vit.norm(tok)
-        tok = tok[:, self.vit.num_prefix_tokens:]
+        tok = tok[:, self.vit.num_prefix_tokens :]
         y = tok.transpose(1, 2).contiguous().reshape(tok.shape[0], 768, gh, gw)
         y = self.conv_more(y)
         y = self.dec[0](y, skips[2])
@@ -143,6 +159,7 @@ class _SMPWrap(nn.Module):
 def _patch_segformer_mlp():
     """smp's SegFormer MLP returns a non-contiguous view; F.interpolate's MPS backward rejects it."""
     from segmentation_models_pytorch.decoders.segformer import decoder as d
+
     if getattr(d.MLP, "_eponge_patched", False):
         return
 
@@ -156,6 +173,7 @@ def _patch_segformer_mlp():
 
 def _smp(kind: str, in_channels: int, num_classes: int, pretrained: bool):
     import segmentation_models_pytorch as smp
+
     w = "imagenet" if pretrained else None
     if kind == "segformer":
         _patch_segformer_mlp()
@@ -168,7 +186,17 @@ def _smp(kind: str, in_channels: int, num_classes: int, pretrained: bool):
 
 
 # ------------------------------------------------------------------------------- factory
-ARCHS = ("resunet", "unet_garodia", "transunet", "segformer", "unetpp_r34", "millnet", "zafunet", "unet_r34", "milltrace")
+ARCHS = (
+    "resunet",
+    "unet_garodia",
+    "transunet",
+    "segformer",
+    "unetpp_r34",
+    "millnet",
+    "zafunet",
+    "unet_r34",
+    "milltrace",
+)
 
 
 def build_model(config: dict) -> nn.Module:
@@ -194,10 +222,14 @@ def build_model(config: dict) -> nn.Module:
         m = ZAFUNet(cin, nc, pretrained=pretrained, **cfg)
     elif arch == "milltrace":
         from .milltrace import MillTrace
+
         m = MillTrace(cin, nc, **cfg)
-    elif arch == "unet_r34":               # standard 2.5D baseline: slices as input channels, ImageNet ResNet-34
+    elif arch == "unet_r34":  # standard 2.5D baseline: slices as input channels, ImageNet ResNet-34
         import segmentation_models_pytorch as smp
-        m = _SMPWrap(smp.Unet("resnet34", encoder_weights="imagenet" if pretrained else None, in_channels=cin, classes=nc), 32)
+
+        m = _SMPWrap(
+            smp.Unet("resnet34", encoder_weights="imagenet" if pretrained else None, in_channels=cin, classes=nc), 32
+        )
     else:
         raise ValueError(f"unknown arch {arch!r}; choose from {ARCHS}")
     m.config = {"arch": arch, "in_channels": cin, "num_classes": nc, **cfg}
@@ -251,11 +283,24 @@ class MillNet(nn.Module):
 
     needs_stats = True
 
-    def __init__(self, in_channels: int = 7, num_classes: int = 3, base: int = 24, depth: int = 5,
-                 max_ch: int = 128, dropout: float = 0.1, streaks=(-1, 0, 1), n_quant: int = 16,
-                 use_bank: bool = True, use_stats: bool = True, use_axial: bool = True,
-                 learned_slide: bool = False, slide_max: float = 2.5, factor_head: bool = True,
-                 use_milling: bool = True):
+    def __init__(
+        self,
+        in_channels: int = 7,
+        num_classes: int = 3,
+        base: int = 24,
+        depth: int = 5,
+        max_ch: int = 128,
+        dropout: float = 0.1,
+        streaks=(-1, 0, 1),
+        n_quant: int = 16,
+        use_bank: bool = True,
+        use_stats: bool = True,
+        use_axial: bool = True,
+        learned_slide: bool = False,
+        slide_max: float = 2.5,
+        factor_head: bool = True,
+        use_milling: bool = True,
+    ):
         super().__init__()
         assert num_classes == 3
         self.k = (in_channels - 1) // 2
@@ -267,23 +312,26 @@ class MillNet(nn.Module):
         cin = 1 + per * len(self.streaks) + ((per + 1) if self.learned_slide else 0)
         if self.learned_slide:
             self.slide = SlideField(2 * self.k + 1, slide_max)
-        self.depth, self.multiple = depth, 2 ** depth
-        chs = [min(base * 2 ** i, max_ch) for i in range(depth + 1)]
+        self.depth, self.multiple = depth, 2**depth
+        chs = [min(base * 2**i, max_ch) for i in range(depth + 1)]
         from .unet import ResBlock
+
         self.stem = ResBlock(cin, chs[0])
         self.down = nn.ModuleList([ResBlock(chs[i], chs[i + 1]) for i in range(depth)])
-        self.up = nn.ModuleList([ResBlock(chs[i + 1] + chs[i], chs[i], dropout=dropout if i >= 1 else 0.0)
-                                 for i in reversed(range(depth))])
+        self.up = nn.ModuleList(
+            [ResBlock(chs[i + 1] + chs[i], chs[i], dropout=dropout if i >= 1 else 0.0) for i in reversed(range(depth))]
+        )
         self.axial = _AxialAttention(chs[-1]) if use_axial else nn.Identity()
         if use_stats:
             self.film = nn.Sequential(nn.Linear(n_quant, 64), nn.GELU(), nn.Linear(64, 2 * (chs[0] + chs[-1])))
-            nn.init.zeros_(self.film[-1].weight); nn.init.zeros_(self.film[-1].bias)
+            nn.init.zeros_(self.film[-1].weight)
+            nn.init.zeros_(self.film[-1].bias)
         self.chs = chs
         self.factor_head = factor_head
         if factor_head:
             self.head_roi = nn.Conv2d(chs[0], 1, 1)
             self.head_pore = nn.Conv2d(chs[0], 1, 1)
-        else:                                               # ablation: plain 3-class softmax head
+        else:  # ablation: plain 3-class softmax head
             self.head = nn.Conv2d(chs[0], 3, 1)
 
     def features_in(self, x):
@@ -298,16 +346,24 @@ class MillNet(nn.Module):
             fwd = fut[0] - c
             bwd = c - past[0]
             fmax = torch.stack(fut, 1).amax(1) - c
-            feats += ([torch.stack(past + fut, 1), fwd[:, None], bwd[:, None], fmax[:, None]] if self.use_milling
-                      else [torch.stack(past + fut, 1)])                 # ablation: raw neighbour slices only
+            feats += (
+                [torch.stack(past + fut, 1), fwd[:, None], bwd[:, None], fmax[:, None]]
+                if self.use_milling
+                else [torch.stack(past + fut, 1)]
+            )  # ablation: raw neighbour slices only
         if self.learned_slide:
-            s = self.slide(x)                                   # (B, 1, H, W) px per slice
+            s = self.slide(x)  # (B, 1, H, W) px per slice
             self.last_slide = s
             past = [warp_rows(x[:, k - d], s, -d) for d in range(1, k + 1)]
             fut = [warp_rows(x[:, k + d], s, d) for d in range(1, k + 1)]
             fmax = torch.stack(fut, 1).amax(1) - c
-            feats += [torch.stack(past + fut, 1), (fut[0] - c)[:, None], (c - past[0])[:, None], fmax[:, None],
-                      s / self.slide.slide_max]
+            feats += [
+                torch.stack(past + fut, 1),
+                (fut[0] - c)[:, None],
+                (c - past[0])[:, None],
+                fmax[:, None],
+                s / self.slide.slide_max,
+            ]
         return torch.cat(feats, 1)
 
     def forward(self, x, stats=None):
@@ -352,26 +408,31 @@ class SlideField(nn.Module):
         super().__init__()
         self.slide_max = slide_max
         self.net = nn.Sequential(
-            nn.Conv2d(cin, width, 3, padding=1), nn.GELU(),
-            nn.Conv2d(width, width, 3, padding=2, dilation=2), nn.GELU(),
-            nn.Conv2d(width, width, 3, padding=4, dilation=4), nn.GELU(),
-            nn.Conv2d(width, 1, 3, padding=1))
-        nn.init.zeros_(self.net[-1].weight); nn.init.zeros_(self.net[-1].bias)
+            nn.Conv2d(cin, width, 3, padding=1),
+            nn.GELU(),
+            nn.Conv2d(width, width, 3, padding=2, dilation=2),
+            nn.GELU(),
+            nn.Conv2d(width, width, 3, padding=4, dilation=4),
+            nn.GELU(),
+            nn.Conv2d(width, 1, 3, padding=1),
+        )
+        nn.init.zeros_(self.net[-1].weight)
+        nn.init.zeros_(self.net[-1].bias)
 
     def forward(self, x):
         h, w = x.shape[-2:]
         lo = F.avg_pool2d(x, 4, ceil_mode=True)
         s = self.slide_max * torch.tanh(self.net(lo))
-        s = F.avg_pool2d(s, 5, stride=1, padding=2, count_include_pad=False)   # smooth field
+        s = F.avg_pool2d(s, 5, stride=1, padding=2, count_include_pad=False)  # smooth field
         return F.interpolate(s, size=(h, w), mode="bilinear", align_corners=False)
 
 
 def warp_rows(img: torch.Tensor, s: torch.Tensor, d: int) -> torch.Tensor:
     """Sample (B, H, W) slice at rows y + s*d (sub-pixel, edge-clamped): undo a slide of s px/slice over d slices."""
-    b, h, w = img.shape
+    _b, h, _w = img.shape
     ys = (torch.arange(h, device=img.device, dtype=img.dtype).view(1, h, 1) + s[:, 0] * d).clamp(0, h - 1)
     y0 = ys.floor()
-    t = ys - y0                                              # linear interpolation along y (gather is MPS-safe)
+    t = ys - y0  # linear interpolation along y (gather is MPS-safe)
     y0 = y0.long()
     y1 = (y0 + 1).clamp(max=h - 1)
     return torch.gather(img, 1, y0) * (1 - t) + torch.gather(img, 1, y1) * t
@@ -403,20 +464,21 @@ class ZAttention(nn.Module):
         nn.init.normal_(self.pos, std=0.02)
         self.q, self.k, self.v = nn.Linear(ch, ch), nn.Linear(ch, ch), nn.Linear(ch, ch)
         self.out = nn.Linear(ch, ch)
-        nn.init.zeros_(self.out.weight); nn.init.zeros_(self.out.bias)     # starts as the centre slice
+        nn.init.zeros_(self.out.weight)
+        nn.init.zeros_(self.out.bias)  # starts as the centre slice
         self.norm = nn.LayerNorm(ch)
 
     def forward(self, f):
         b, z, c, h, w = f.shape
         loc = self.local(f.reshape(b * z, c, h, w)).reshape(b, z, c, h, w)
-        t = (f + loc).permute(0, 3, 4, 1, 2).reshape(b * h * w, z, c) + self.pos     # tokens over z
+        t = (f + loc).permute(0, 3, 4, 1, 2).reshape(b * h * w, z, c) + self.pos  # tokens over z
         t = self.norm(t)
         centre = f[:, z // 2].permute(0, 2, 3, 1).reshape(b * h * w, 1, c)
         nh, dh = self.heads, c // self.heads
         q = self.q(self.norm(centre)).view(-1, 1, nh, dh).transpose(1, 2)
         k = self.k(t).view(-1, z, nh, dh).transpose(1, 2)
         v = self.v(t).view(-1, z, nh, dh).transpose(1, 2)
-        a = F.scaled_dot_product_attention(q, k, v)                            # (bhw, nh, 1, dh)
+        a = F.scaled_dot_product_attention(q, k, v)  # (bhw, nh, 1, dh)
         y = centre + self.out(a.transpose(1, 2).reshape(-1, 1, c))
         return y.view(b, h, w, c).permute(0, 3, 1, 2).contiguous()
 
@@ -424,12 +486,21 @@ class ZAttention(nn.Module):
 class _Up(nn.Module):
     def __init__(self, cin, cskip, cout):
         super().__init__()
-        self.conv = nn.Sequential(nn.Conv2d(cin + cskip, cout, 3, padding=1, bias=False), nn.BatchNorm2d(cout), nn.ReLU(inplace=True),
-                                  nn.Conv2d(cout, cout, 3, padding=1, bias=False), nn.BatchNorm2d(cout), nn.ReLU(inplace=True))
+        self.conv = nn.Sequential(
+            nn.Conv2d(cin + cskip, cout, 3, padding=1, bias=False),
+            nn.BatchNorm2d(cout),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(cout, cout, 3, padding=1, bias=False),
+            nn.BatchNorm2d(cout),
+            nn.ReLU(inplace=True),
+        )
 
     def forward(self, x, skip):
-        x = F.interpolate(x, size=skip.shape[-2:], mode="bilinear", align_corners=False) if skip is not None else \
-            F.interpolate(x, scale_factor=2, mode="bilinear", align_corners=False)
+        x = (
+            F.interpolate(x, size=skip.shape[-2:], mode="bilinear", align_corners=False)
+            if skip is not None
+            else F.interpolate(x, scale_factor=2, mode="bilinear", align_corners=False)
+        )
         return self.conv(torch.cat([x, skip], 1) if skip is not None else x)
 
 
@@ -441,10 +512,19 @@ class ZAFUNet(nn.Module):
     3. 2D U-Net decoder on the fused multi-scale features -> solid / pore / outside.
     """
 
-    def __init__(self, in_channels: int = 7, num_classes: int = 3, encoder: str = "resnet34",
-                 pretrained: bool = True, dec=(256, 128, 64, 32, 16), fusion: str = "zattn", freeze_bn: bool = True):
+    def __init__(
+        self,
+        in_channels: int = 7,
+        num_classes: int = 3,
+        encoder: str = "resnet34",
+        pretrained: bool = True,
+        dec=(256, 128, 64, 32, 16),
+        fusion: str = "zattn",
+        freeze_bn: bool = True,
+    ):
         super().__init__()
         import timm
+
         self.z = in_channels
         self.enc = timm.create_model(encoder, features_only=True, pretrained=pretrained, in_chans=1)
         # Pretrained encoder BatchNorm is frozen (running statistics and affine): a batch holds 2k+1
@@ -459,18 +539,21 @@ class ZAFUNet(nn.Module):
         chs = self.enc.feature_info.channels()
         # fusion ablations: "zattn" (ours), "mean" (average the slices' features), "centre" (ignore neighbours)
         self.fusion = fusion
-        self.fuse = nn.ModuleList([ZAttention(c, in_channels) if (in_channels > 1 and fusion == "zattn") else nn.Identity()
-                                   for c in chs])
+        self.fuse = nn.ModuleList(
+            [ZAttention(c, in_channels) if (in_channels > 1 and fusion == "zattn") else nn.Identity() for c in chs]
+        )
         skips = chs[::-1][1:] + [0] * (len(dec) - len(chs) + 1)
         ups, cin = [], chs[-1]
         for i, d in enumerate(dec):
             cs = skips[i] if i < len(skips) else 0
-            ups.append(_Up(cin, cs, d)); cin = d
+            ups.append(_Up(cin, cs, d))
+            cin = d
         self.ups = nn.ModuleList(ups)
         self.head = nn.Conv2d(dec[-1], num_classes, 1)
         self.multiple = 32
-        self.infer_tile = 512                 # per-slice encoding x 7 slices: keep inference tiles small
-        self.register_buffer("mean", torch.tensor(0.45)); self.register_buffer("std", torch.tensor(0.225))
+        self.infer_tile = 512  # per-slice encoding x 7 slices: keep inference tiles small
+        self.register_buffer("mean", torch.tensor(0.45))
+        self.register_buffer("std", torch.tensor(0.225))
 
     def train(self, mode: bool = True):
         super().train(mode)
@@ -484,10 +567,17 @@ class ZAFUNet(nn.Module):
         b, z, h, w = x.shape
         feats = self.enc(((x - self.mean) / self.std).reshape(b * z, 1, h, w))
         fused = []
-        for f, fu in zip(feats, self.fuse):
+        for f, fu in zip(feats, self.fuse, strict=False):
             f = f.view(b, z, *f.shape[1:])
-            fused.append(f[:, 0] if z == 1 else fu(f) if self.fusion == "zattn" else f.mean(1) if self.fusion == "mean"
-                         else f[:, z // 2])
+            fused.append(
+                f[:, 0]
+                if z == 1
+                else fu(f)
+                if self.fusion == "zattn"
+                else f.mean(1)
+                if self.fusion == "mean"
+                else f[:, z // 2]
+            )
         y = fused[-1]
         skips = fused[:-1][::-1]
         for i, up in enumerate(self.ups):

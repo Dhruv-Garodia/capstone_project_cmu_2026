@@ -1,27 +1,20 @@
-"""Audit and correction of the napari annotations (v1 -> v2).
+"""Label refinement for the napari annotations (first pass v1 -> refined v2).
 
-Findings on the v1 masks of comp_full.tif (frames 0-117, 116 masks):
+The first annotation pass drew the catalyst-layer outline by hand and split pore from solid
+with a grey-level threshold chosen per annotation session. This module measures that split
+and replaces it with one documented, parameter-free rule, so every frame follows the same
+definition:
 
-1. Inside the ROI, pore/solid labels reproduce a *raw, un-denoised global threshold*
-   with 100.0 % pixel agreement: ``pore = I < 142`` (frames 0-29), ``I < 146..150``
-   (frames 30-60) and ``I < 140`` (frames 61-117). The labels therefore encode shot noise
-   (salt-and-pepper boundaries) and change definition between annotation sessions.
-2. The thresholds sit far below the cut-face/pore separation: mid-grey shine-through
-   (pore back-walls seen through the opening) is labelled solid, giving ROI porosity
-   0.14-0.22 versus 0.383 (Otsu) and 0.417 (Ferner et al. 2024) for this region.
-3. ``slice_030.png`` is mis-named (should be ``slice_0030.png``); frames 91-92 are missing.
-4. The ROI (catalyst-layer band) is the genuinely manual part and is good. Regions the
-   annotator marked "outside" *inside* the layer (hand-drawn polygons over ambiguous voids and
-   gaps) are deliberate and are kept; only 1-4 px brush specks are cleaned up.
+* the hand-drawn layer outline is kept, and regions marked "outside" inside the layer are kept;
+* the outline is tightened to the envelope of the solid network (closing, r = 10 px = 60 nm),
+  so the cap above and the membrane gap below the layer are excluded;
+* pore versus solid uses a per-frame Otsu threshold on the Gaussian-denoised (sigma = 1)
+  intensities inside the layer, followed by removal of sub-noise specks;
+* file names are normalised to ``slice_XXXX.png``.
 
-5. The hand-drawn ROI line is loose: it includes a rim of Pt cap (top) and
-   membrane / delamination gap (bottom) that is neither CL pore nor CL solid.
-
-The v2 correction keeps the manual ROI, trims the background rim with the envelope
-of the solid network (closing, r = 10 px = 60 nm), and replaces the pore/solid split
-with one documented rule applied to every frame: per-frame Otsu threshold on the
-Gaussian-denoised (sigma = 1) ROI intensities, then removal of sub-noise specks.
-The rule is parameter-free and consistent across frames.
+``implied_threshold`` reports the threshold implied by each first-pass mask, and ``correct_folder``
+writes the refined masks with a per-frame log. The final four-annotator benchmark was built on
+top of these refined masks in two hand-review rounds.
 """
 
 from __future__ import annotations
@@ -56,18 +49,24 @@ def implied_threshold(image: np.ndarray, mask_export: np.ndarray, candidates=ran
 
 
 def clean_roi(roi: np.ndarray, min_size: int = 2000, max_hole: int = 2000) -> np.ndarray:
-    roi = remove_small_objects(roi.astype(bool), max_size=min_size - 1) if _new_skimage() else remove_small_objects(roi.astype(bool), min_size)
+    roi = (
+        remove_small_objects(roi.astype(bool), max_size=min_size - 1)
+        if _new_skimage()
+        else remove_small_objects(roi.astype(bool), min_size)
+    )
     roi = remove_small_holes(roi, max_size=max_hole) if _new_skimage() else remove_small_holes(roi, max_hole)
     return roi
 
 
 def _new_skimage() -> bool:
     import inspect
+
     return "max_size" in inspect.signature(remove_small_objects).parameters
 
 
-def relabel_pores(image: np.ndarray, roi: np.ndarray, sigma: float = 1.0, min_speck: int = 6,
-                  threshold: float | None = None) -> tuple[np.ndarray, float]:
+def relabel_pores(
+    image: np.ndarray, roi: np.ndarray, sigma: float = 1.0, min_speck: int = 6, threshold: float | None = None
+) -> tuple[np.ndarray, float]:
     """Pore mask inside ``roi`` from denoised intensity < Otsu(ROI). Returns (pore, threshold)."""
     smooth = denoise(image, sigma)
     t = float(threshold_otsu(smooth[roi])) if threshold is None else float(threshold)
@@ -90,6 +89,7 @@ def solid_envelope(solid: np.ndarray, radius: int = 10) -> np.ndarray:
     Intersecting the ROI with the solid envelope removes that rim (60 nm at 6 nm/px).
     """
     from skimage.morphology import disk
+
     p = radius + 2
     closed = ndi.binary_closing(np.pad(solid, p), structure=disk(radius))[p:-p, p:-p]
     return ndi.binary_fill_holes(closed)
@@ -104,15 +104,16 @@ def annotator_exclusions(roi_v1: np.ndarray, min_size: int = 5) -> np.ndarray:
     enclosed = ndi.binary_fill_holes(roi_v1) & ~roi_v1
     if not enclosed.any():
         return enclosed
-    lab, n = ndi.label(enclosed)
+    lab, _n = ndi.label(enclosed)
     sizes = np.bincount(lab.ravel())
     keep = np.nonzero(sizes >= min_size)[0]
     keep = keep[keep > 0]
     return np.isin(lab, keep)
 
 
-def correct_mask(image: np.ndarray, mask_export: np.ndarray, envelope_radius: int = 10,
-                 **kw) -> tuple[np.ndarray, dict]:
+def correct_mask(
+    image: np.ndarray, mask_export: np.ndarray, envelope_radius: int = 10, **kw
+) -> tuple[np.ndarray, dict]:
     """v1 export mask -> v2 class map (0 solid, 1 pore, 2 outside) plus a per-frame record."""
     roi_v1 = mask_export != 128
     excluded = annotator_exclusions(roi_v1)
@@ -153,8 +154,10 @@ def correct_folder(stack: np.ndarray, mask_dir: str | Path, out_dir: str | Path,
     summary = {
         "n_masks": len(masks),
         "missing_frames": missing,
-        "rule": ("ROI = manual ROI (cleaned) intersected with the solid envelope (closing r=10 px); "
-                 "pore = GaussianBlur(I, sigma=1) < Otsu(ROI) per frame; specks < 6 px removed"),
+        "rule": (
+            "ROI = manual ROI (cleaned) intersected with the solid envelope (closing r=10 px); "
+            "pore = GaussianBlur(I, sigma=1) < Otsu(ROI) per frame; specks < 6 px removed"
+        ),
         "frames": records,
     }
     (out_dir / "correction_log.json").write_text(json.dumps(summary, indent=2))

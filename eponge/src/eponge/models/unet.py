@@ -32,20 +32,32 @@ class ResBlock(nn.Module):
 
 
 class UNet(nn.Module):
-    def __init__(self, in_channels: int = 1, num_classes: int = 3, base: int = 16, depth: int = 5,
-                 dropout: float = 0.1, max_ch: int = 256):
+    def __init__(
+        self,
+        in_channels: int = 1,
+        num_classes: int = 3,
+        base: int = 16,
+        depth: int = 5,
+        dropout: float = 0.1,
+        max_ch: int = 256,
+    ):
         super().__init__()
         self.depth = depth
-        chs = [min(base * 2 ** i, max_ch) for i in range(depth + 1)]
+        chs = [min(base * 2**i, max_ch) for i in range(depth + 1)]
         self.stem = ResBlock(in_channels, chs[0])
         self.down = nn.ModuleList([ResBlock(chs[i], chs[i + 1]) for i in range(depth)])
-        self.up = nn.ModuleList([
-            ResBlock(chs[i + 1] + chs[i], chs[i], dropout=dropout if i >= 1 else 0.0)
-            for i in reversed(range(depth))
-        ])
+        self.up = nn.ModuleList(
+            [ResBlock(chs[i + 1] + chs[i], chs[i], dropout=dropout if i >= 1 else 0.0) for i in reversed(range(depth))]
+        )
         self.head = nn.Conv2d(chs[0], num_classes, 1)
-        self.config = dict(in_channels=in_channels, num_classes=num_classes, base=base, depth=depth,
-                           dropout=dropout, max_ch=max_ch)
+        self.config = {
+            "in_channels": in_channels,
+            "num_classes": num_classes,
+            "base": base,
+            "depth": depth,
+            "dropout": dropout,
+            "max_ch": max_ch,
+        }
 
     def forward(self, x):
         skips = [self.stem(x)]
@@ -60,7 +72,7 @@ class UNet(nn.Module):
 
     @property
     def multiple(self) -> int:
-        return 2 ** self.depth
+        return 2**self.depth
 
 
 def count_parameters(model: nn.Module) -> int:
@@ -70,6 +82,7 @@ def count_parameters(model: nn.Module) -> int:
 def load_checkpoint(path, device: str = "cpu"):
     """Rebuild any zoo architecture from a checkpoint (no pretrained download) and load its weights."""
     from .zoo import build_model
+
     ckpt = torch.load(path, map_location=device, weights_only=False)
     model = build_model({**ckpt["config"], "pretrained": False}).to(device)
     model.load_state_dict(ckpt["model"])

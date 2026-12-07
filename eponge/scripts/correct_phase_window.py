@@ -22,20 +22,24 @@ threshold cannot decide, using the slices around each frame:
 
     python eponge/scripts/correct_phase_window.py
 """
+
 import argparse
 import json
 import re
 from pathlib import Path
 
 import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-import numpy as np  # noqa: E402
-import tifffile  # noqa: E402
-from PIL import Image  # noqa: E402
-from scipy import ndimage as ndi  # noqa: E402
 
-from eponge import ferner as FE  # noqa: E402
+matplotlib.use("Agg")
+import itertools
+
+import matplotlib.pyplot as plt
+import numpy as np
+import tifffile
+from PIL import Image
+from scipy import ndimage as ndi
+
+from eponge import ferner as FE
 
 ROOT = Path(__file__).resolve().parents[2]
 SESSIONS = [(0, 30), (31, 60), (61, 90), (91, 117)]
@@ -54,7 +58,7 @@ def edge_shading_gain(img: np.ndarray, roi: np.ndarray) -> np.ndarray:
     inner = inner if inner.any() else roi
     ref90, ref50 = np.percentile(img[inner], [90, 50])
     centres, gains = [], []
-    for lo, hi in zip(EDGE_BINS[:-1], EDGE_BINS[1:]):
+    for lo, hi in itertools.pairwise(EDGE_BINS):
         m = roi & (d > lo) & (d <= hi)
         if m.sum() > 200:
             p90, p50 = np.percentile(img[m], [90, 50])
@@ -63,7 +67,8 @@ def edge_shading_gain(img: np.ndarray, roi: np.ndarray) -> np.ndarray:
             g = min(ref90 / max(p90, 1.0), ref50 / max(p50, 1.0))
             centres.append((lo + hi) / 2)
             gains.append(np.clip(g, 1.0, 1.6))
-    centres.append(EDGE_BINS[-1]); gains.append(1.0)
+    centres.append(EDGE_BINS[-1])
+    gains.append(1.0)
     return np.where(roi, np.interp(d, centres, gains), 1.0).astype(np.float32)
 
 
@@ -79,8 +84,8 @@ def side_shading_gain(img: np.ndarray, roi: np.ndarray, band: int = 64, step: in
         return gain
     c0, c1 = cols.min(), cols.max()
     inner = roi.copy()
-    inner[:, :c0 + band] = False
-    inner[:, c1 - band + 1:] = False
+    inner[:, : c0 + band] = False
+    inner[:, c1 - band + 1 :] = False
     ref90, ref50 = np.percentile(img[inner], [90, 50])
     for start, sign in ((c0, 1), (c1, -1)):
         centres, gains = [], []
@@ -91,7 +96,8 @@ def side_shading_gain(img: np.ndarray, roi: np.ndarray, band: int = 64, step: in
                 p90, p50 = np.percentile(img[:, lo:hi][m], [90, 50])
                 centres.append(k + step / 2)
                 gains.append(np.clip(min(ref90 / max(p90, 1.0), ref50 / max(p50, 1.0)), 1.0, 1.6))
-        centres.append(band); gains.append(1.0)
+        centres.append(band)
+        gains.append(1.0)
         dist = np.abs(np.arange(img.shape[1]) - start)
         g = np.interp(dist, centres, gains, right=1.0)
         side = (np.arange(img.shape[1]) >= c0) & (np.arange(img.shape[1]) <= c1)
@@ -106,28 +112,45 @@ def main():
     ap.add_argument("--stack", default=str(ROOT / "data/raw/comp_full.tif"))
     ap.add_argument("--out", default=str(ROOT.parent / "runs/annotations_v3"))
     ap.add_argument("--streak", type=float, default=1.0)
-    ap.add_argument("--fill", choices=["nearest", "mirror"], default="mirror",
-                    help="how the outside is filled before the rule: mirror image of the layer across the "
-                         "boundary (default) or the nearest layer pixel (earlier version; smears a featureless "
-                         "band that the 3D smoothing turns into a pore rim where the layer ends inside the frame)")
-    ap.add_argument("--side-gain", action="store_true",
-                    help="also correct the shading of the layer's left/right ends by a trench wall (pristine)")
-    ap.add_argument("--combine", choices=["ferner", "conservative"], default="ferner",
-                    help="ferner: the rule's final 3D-smoothed decision, as in Ferner et al. step 6 (default); "
-                         "conservative: also force dark pixels to pore and bright pixels to solid afterwards")
+    ap.add_argument(
+        "--fill",
+        choices=["nearest", "mirror"],
+        default="mirror",
+        help="how the outside is filled before the rule: mirror image of the layer across the "
+        "boundary (default) or the nearest layer pixel (earlier version; smears a featureless "
+        "band that the 3D smoothing turns into a pore rim where the layer ends inside the frame)",
+    )
+    ap.add_argument(
+        "--side-gain",
+        action="store_true",
+        help="also correct the shading of the layer's left/right ends by a trench wall (pristine)",
+    )
+    ap.add_argument(
+        "--combine",
+        choices=["ferner", "conservative"],
+        default="ferner",
+        help="ferner: the rule's final 3D-smoothed decision, as in Ferner et al. step 6 (default); "
+        "conservative: also force dark pixels to pore and bright pixels to solid afterwards",
+    )
     ap.add_argument("--published", type=float, default=PUBLISHED, help="Ferner et al. 2024 porosity for this stack")
-    ap.add_argument("--window", type=int, default=0,
-                    help="slices the z-smoothing spans (5, 7, 11, ...): Gaussian sigma_z = window/4, in-plane "
-                         "sigma unchanged; 0 keeps the tuned isotropic sigma 1.5 (about 5 slices)")
+    ap.add_argument(
+        "--window",
+        type=int,
+        default=0,
+        help="slices the z-smoothing spans (5, 7, 11, ...): Gaussian sigma_z = window/4, in-plane "
+        "sigma unchanged; 0 keeps the tuned isotropic sigma 1.5 (about 5 slices)",
+    )
     a = ap.parse_args()
     out = Path(a.out)
     (out / "masks").mkdir(parents=True, exist_ok=True)
 
-    masks = {int(re.fullmatch(r"slice_(\d+)\.png", p.name).group(1)): np.array(Image.open(p))
-             for p in Path(a.masks).glob("slice_*.png")}
+    masks = {
+        int(re.fullmatch(r"slice_(\d+)\.png", p.name).group(1)): np.array(Image.open(p))
+        for p in Path(a.masks).glob("slice_*.png")
+    }
     frames = sorted(masks)
-    pad = max(6, a.window)                      # extra raw slices so every labelled frame has context
-    stack = tifffile.imread(a.stack, key=range(0, max(frames) + 1 + pad))
+    pad = max(6, a.window)  # extra raw slices so every labelled frame has context
+    stack = tifffile.imread(a.stack, key=range(max(frames) + 1 + pad))
     par = json.loads((ROOT / "runs/twin_real/ferner_oracle.json").read_text())["parameters"]
     nearest = [frames[int(np.argmin([abs(f - z) for f in frames]))] for z in range(len(stack))]
     sm = np.stack([ndi.gaussian_filter(f.astype(np.float32), par["sigma_2d"]) for f in stack])
@@ -147,7 +170,7 @@ def main():
         if a.fill == "mirror":
             grid = np.indices(out_roi.shape)
             mir = np.stack([np.clip(2 * idx[k] - grid[k], 0, out_roi.shape[k] - 1) for k in range(2)])
-            ok = ~out_roi[tuple(mir)]                 # mirrored point must land inside the layer
+            ok = ~out_roi[tuple(mir)]  # mirrored point must land inside the layer
             src = np.where(ok, mir, idx)
             filled[z] = flat[z][tuple(src)]
         else:
@@ -174,25 +197,41 @@ def main():
         lab, roi = masks[z], masks[z] != 128
         # annotated pores (I < 140-150) are certain, unless they were only dark because of edge shading
         dark = (lab == 0) & (sm[z] < 150)
-        bright = sm[z] > par["high"]                # cut faces: certain solid
+        bright = sm[z] > par["high"]  # cut faces: certain solid
         pore = window_pore[z] if a.combine == "ferner" else dark | (~bright & window_pore[z])
         new = np.full_like(lab, 128)
         new[roi] = np.where(pore[roi], 0, 255)
         Image.fromarray(new).save(out / "masks" / f"slice_{z:04d}.png")
-        rows.append({"frame": z, "roi_px": int(roi.sum()),
-                     "annotated": float((lab == 0)[roi].mean()),
-                     "annotated_pores_dropped_edge_shading": float(((lab == 0) & ~dark)[roi].mean()),
-                     "window_rule_only": float(window_pore[z][roi].mean()),
-                     "corrected": float(pore[roi].mean()),
-                     "flipped_solid_to_pore": float((pore & (lab != 0))[roi].mean())})
+        rows.append(
+            {
+                "frame": z,
+                "roi_px": int(roi.sum()),
+                "annotated": float((lab == 0)[roi].mean()),
+                "annotated_pores_dropped_edge_shading": float(((lab == 0) & ~dark)[roi].mean()),
+                "window_rule_only": float(window_pore[z][roi].mean()),
+                "corrected": float(pore[roi].mean()),
+                "flipped_solid_to_pore": float((pore & (lab != 0))[roi].mean()),
+            }
+        )
 
     w = np.array([r["roi_px"] for r in rows], float)
-    pooled = lambda k: float((np.array([r[k] for r in rows]) * w).sum() / w.sum())
-    summary = {"frames": len(rows), "parameters": par, "streak": a.streak, "window": a.window, "combine": a.combine, "fill": a.fill,
-               "porosity": {k: pooled(k) for k in ("annotated", "window_rule_only", "corrected")},
-               "flipped_solid_to_pore": pooled("flipped_solid_to_pore"),
-               "annotated_pores_dropped_edge_shading": pooled("annotated_pores_dropped_edge_shading"),
-               "published_ferner_2024": a.published, "sessions": {}}
+
+    def pooled(k):
+        return float((np.array([r[k] for r in rows]) * w).sum() / w.sum())
+
+    summary = {
+        "frames": len(rows),
+        "parameters": par,
+        "streak": a.streak,
+        "window": a.window,
+        "combine": a.combine,
+        "fill": a.fill,
+        "porosity": {k: pooled(k) for k in ("annotated", "window_rule_only", "corrected")},
+        "flipped_solid_to_pore": pooled("flipped_solid_to_pore"),
+        "annotated_pores_dropped_edge_shading": pooled("annotated_pores_dropped_edge_shading"),
+        "published_ferner_2024": a.published,
+        "sessions": {},
+    }
     for s0, s1 in SESSIONS:
         rs = [r for r in rows if s0 <= r["frame"] <= s1]
         summary["sessions"][f"{s0}-{s1}"] = {k: float(np.mean([r[k] for r in rs])) for k in ("annotated", "corrected")}
@@ -203,8 +242,17 @@ def main():
     # figure 1: porosity per frame
     zf = [r["frame"] for r in rows]
     fig, ax = plt.subplots(figsize=(9, 3.8))
-    ax.plot(zf, [r["annotated"] for r in rows], ".-", ms=3, lw=1, label=f"annotated  {summary['porosity']['annotated']:.3f}")
-    ax.plot(zf, [r["corrected"] for r in rows], ".-", ms=3, lw=1, label=f"corrected (5-slice rule)  {summary['porosity']['corrected']:.3f}")
+    ax.plot(
+        zf, [r["annotated"] for r in rows], ".-", ms=3, lw=1, label=f"annotated  {summary['porosity']['annotated']:.3f}"
+    )
+    ax.plot(
+        zf,
+        [r["corrected"] for r in rows],
+        ".-",
+        ms=3,
+        lw=1,
+        label=f"corrected (5-slice rule)  {summary['porosity']['corrected']:.3f}",
+    )
     ax.axhline(a.published, color="tab:green", ls="--", lw=1, label=f"Ferner et al. 2024  {a.published}")
     for s0, _ in SESSIONS[1:]:
         ax.axvline(s0 - 0.5, color="0.6", ls=":", lw=0.8)
@@ -219,15 +267,21 @@ def main():
     ys = np.nonzero(roi.any(1))[0]
     y0, y1, x0, x1 = ys.min(), ys.max() + 1, 600, 1200
     raw = stack[z][y0:y1, x0:x1]
+
     def overlay(lab):
         rgb = np.stack([raw] * 3, -1).astype(float)
         rgb[lab == 0] = [235, 50, 50]
         rgb[lab == 128] = rgb[lab == 128] * 0.35 + np.array([40, 90, 255]) * 0.65
         return rgb.astype(np.uint8)
+
     corr = np.array(Image.open(out / "masks" / f"slice_{z:04d}.png"))[y0:y1, x0:x1]
     fig, ax = plt.subplots(3, 1, figsize=(10, 8.4))
-    for axi, im, t in zip(ax, [np.stack([raw] * 3, -1), overlay(masks[z][y0:y1, x0:x1]), overlay(corr)],
-                          ["raw frame 60", "annotated (threshold 150)", "corrected with 5-slice rule"]):
+    for axi, im, t in zip(
+        ax,
+        [np.stack([raw] * 3, -1), overlay(masks[z][y0:y1, x0:x1]), overlay(corr)],
+        ["raw frame 60", "annotated (threshold 150)", "corrected with 5-slice rule"],
+        strict=False,
+    ):
         axi.imshow(im)
         axi.set_title(t, fontsize=10)
         axi.axis("off")

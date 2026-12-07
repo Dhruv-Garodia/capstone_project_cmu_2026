@@ -8,6 +8,7 @@ frame statistics (U-Net ResNet-34) is the control.
 
     python eponge/scripts/twin_context_check.py   # -> runs/final_models/report/twin_context_check.json
 """
+
 import json
 import sys
 from pathlib import Path
@@ -15,12 +16,13 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-import report_final as RF  # noqa: E402
-import train_final as TF  # noqa: E402
-from eponge.inference import _device, predict_probs  # noqa: E402
-from eponge.metrics import largest_inner_rectangle  # noqa: E402
-from eponge.models import load_checkpoint  # noqa: E402
-from eponge.preprocess import normalize  # noqa: E402
+import report_final as RF
+import train_final as TF
+
+from eponge.inference import _device, predict_probs
+from eponge.metrics import largest_inner_rectangle
+from eponge.models import load_checkpoint
+from eponge.preprocess import normalize
 
 MODELS = ("millnet_sa2_long_k3_s0", "millnet_long_k3_s0", "unet_r34_long_k3_s0")
 
@@ -54,11 +56,13 @@ def main():
                             frames = []
                             for j, q in enumerate(range(zz - k, zz + k + 1)):
                                 f = imgs[min(z0 + j, len(imgs) - 1)].copy()
-                                f[y0:y0 + h, x0:x0 + w] = tw[q]
+                                f[y0 : y0 + h, x0 : x0 + w] = tw[q]
                                 frames.append(normalize(f))
-                            pr = predict_probs(model, np.stack(frames).astype(np.float32), dev, tta=False)[:, y0:y0 + h, x0:x0 + w]
+                            pr = predict_probs(model, np.stack(frames).astype(np.float32), dev, tta=False)[
+                                :, y0 : y0 + h, x0 : x0 + w
+                            ]
                         pred.append(pr[1] > pr[0])
-                    p, t = np.stack(pred), tr[k:len(tw) - k].astype(bool)
+                    p, t = np.stack(pred), tr[k : len(tw) - k].astype(bool)
                     per[st].append(float((p & t).sum() / max((p | t).sum(), 1)))
                 res[f"{kind}/{mode}"] = {s: float(np.mean(x)) for s, x in per.items()}
                 print(name, kind, mode, {s: round(x, 4) for s, x in res[f"{kind}/{mode}"].items()}, flush=True)

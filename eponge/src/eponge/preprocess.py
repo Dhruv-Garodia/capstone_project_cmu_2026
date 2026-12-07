@@ -45,7 +45,7 @@ def destripe(image: np.ndarray, sigma_ky: float = 2.0, keep_kx: int = 3) -> np.n
     spec = np.fft.fft2(img - img.mean())
     ky = np.fft.fftfreq(h) * h
     kx = np.fft.fftfreq(w) * w
-    band = np.exp(-(ky[:, None] ** 2) / (2 * sigma_ky ** 2))
+    band = np.exp(-(ky[:, None] ** 2) / (2 * sigma_ky**2))
     keep = (np.abs(kx)[None, :] <= keep_kx).astype(np.float32)
     filt = 1.0 - band * (1.0 - keep)
     out = np.real(np.fft.ifft2(spec * filt)) + img.mean()
@@ -73,7 +73,7 @@ def estimate_shifts(stack: np.ndarray, rows: slice | None = None, upsample: int 
 def apply_shifts(stack: np.ndarray, shifts: np.ndarray, order: int = 1) -> np.ndarray:
     """Apply per-frame shifts. Use ``order=0`` for label volumes."""
     out = np.empty_like(stack)
-    for k, (frame, s) in enumerate(zip(stack, shifts)):
+    for k, (frame, s) in enumerate(zip(stack, shifts, strict=False)):
         out[k] = ndi.shift(frame, s, order=order, mode="nearest", prefilter=False)
     return out
 
@@ -87,11 +87,17 @@ def register_stack(stack: np.ndarray, rows: slice | None = None) -> tuple[np.nda
 def residual_alignment(stack: np.ndarray, rows: slice | None = None, step: int = 1) -> dict:
     """Report remaining frame-to-frame shift after registration (should be ~0)."""
     pair = [
-        phase_cross_correlation(stack[k][rows or slice(None)].astype(np.float32),
-                                stack[k + 1][rows or slice(None)].astype(np.float32),
-                                upsample_factor=10)[0]
+        phase_cross_correlation(
+            stack[k][rows or slice(None)].astype(np.float32),
+            stack[k + 1][rows or slice(None)].astype(np.float32),
+            upsample_factor=10,
+        )[0]
         for k in range(0, len(stack) - 1, step)
     ]
     pair = np.abs(np.array(pair))
-    return {"mean_abs_dy": float(pair[:, 0].mean()), "mean_abs_dx": float(pair[:, 1].mean()),
-            "max_abs_dy": float(pair[:, 0].max()), "max_abs_dx": float(pair[:, 1].max())}
+    return {
+        "mean_abs_dy": float(pair[:, 0].mean()),
+        "mean_abs_dx": float(pair[:, 1].mean()),
+        "max_abs_dy": float(pair[:, 0].max()),
+        "max_abs_dx": float(pair[:, 1].max()),
+    }

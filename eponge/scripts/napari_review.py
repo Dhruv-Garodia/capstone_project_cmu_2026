@@ -22,7 +22,7 @@ EXPORT_TO_NAPARI = {0: 1, 255: 2, 128: 3}
 
 
 def to_napari(masks: dict, n: int, shape) -> np.ndarray:
-    vol = np.zeros((n,) + shape, np.uint8)
+    vol = np.zeros((n, *shape), np.uint8)
     for z, m in masks.items():
         if z < n:
             for v, lab in EXPORT_TO_NAPARI.items():
@@ -32,8 +32,10 @@ def to_napari(masks: dict, n: int, shape) -> np.ndarray:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--stack", required=True); ap.add_argument("--v1", required=True)
-    ap.add_argument("--v2", required=True); ap.add_argument("--pred", default=None)
+    ap.add_argument("--stack", required=True)
+    ap.add_argument("--v1", required=True)
+    ap.add_argument("--v2", required=True)
+    ap.add_argument("--pred", default=None)
     ap.add_argument("--frames", type=int, default=118)
     a = ap.parse_args()
     stack = load_stack(a.stack, range(a.frames))
@@ -43,15 +45,27 @@ def main():
     v2 = to_napari(v2_masks, a.frames, shape)
     viewer = napari.Viewer(title="Eponge annotation review")
     viewer.add_image(stack, name="pFIB-SEM", colormap="gray")
-    colors = {None: (0, 0, 0, 0), 0: (0, 0, 0, 0), 1: (0.1, 0.45, 1.0, 1), 2: (0.95, 0.85, 0.3, 1), 3: (0.3, 0.3, 0.3, 1)}
+    colors = {
+        None: (0, 0, 0, 0),
+        0: (0, 0, 0, 0),
+        1: (0.1, 0.45, 1.0, 1),
+        2: (0.95, 0.85, 0.3, 1),
+        3: (0.3, 0.3, 0.3, 1),
+    }
     from napari.utils import DirectLabelColormap
+
     cmap = DirectLabelColormap(color_dict=colors)
     viewer.add_labels(v1, name="v1 (napari, threshold-based)", opacity=0.35, colormap=cmap, visible=False)
     lay = viewer.add_labels(v2, name="v2 corrected (editable)", opacity=0.35, colormap=cmap)
     viewer.add_labels(((v1 != v2) & (v1 > 0)).astype(np.uint8), name="changed v1->v2", opacity=0.6, visible=False)
     if a.pred:
-        viewer.add_labels(to_napari(load_masks(a.pred), a.frames, shape), name="model prediction",
-                          opacity=0.35, colormap=cmap, visible=False)
+        viewer.add_labels(
+            to_napari(load_masks(a.pred), a.frames, shape),
+            name="model prediction",
+            opacity=0.35,
+            colormap=cmap,
+            visible=False,
+        )
     lay.selected_label = 1
     lay.brush_size = 6
 

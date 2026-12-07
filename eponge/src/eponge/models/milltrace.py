@@ -14,6 +14,7 @@ MillNet engineers features from a fixed window. MillTrace instead follows the mi
 4. A U-Net decoder over the fused centre features, a full-resolution path from the centre slice and its
    two neighbours, and the factorised head (P(outside), P(pore | inside)).
 """
+
 from __future__ import annotations
 
 import torch
@@ -53,7 +54,7 @@ class TraceFusion(nn.Module):
 
     def __init__(self, ch: int, hid: int):
         super().__init__()
-        self.inp = nn.Conv2d(ch, hid, 1)                  # compact memory: GRUs run at hid channels
+        self.inp = nn.Conv2d(ch, hid, 1)  # compact memory: GRUs run at hid channels
         self.fwd, self.bwd = ConvGRU(hid, hid), ConvGRU(hid, hid)
         self.hid = hid
         self.out = nn.Sequential(nn.Conv2d(2 * hid + ch, ch, 1), nn.BatchNorm2d(ch), nn.ReLU(inplace=True))
@@ -64,10 +65,10 @@ class TraceFusion(nn.Module):
         k = t // 2
         g = self.inp(f.reshape(b * t, c, hh, ww)).reshape(b, t, self.hid, hh, ww)
         hf = f.new_zeros(b, self.hid, hh, ww)
-        for i in range(k + 1):                        # oldest -> centre; move memory one slice forward first
+        for i in range(k + 1):  # oldest -> centre; move memory one slice forward first
             hf = self.fwd(g[:, i], warp_feat(hf, s, -1.0) if i else hf)
         hb = f.new_zeros(b, self.hid, hh, ww)
-        for i in range(t - 1, k - 1, -1):             # newest -> centre
+        for i in range(t - 1, k - 1, -1):  # newest -> centre
             hb = self.bwd(g[:, i], warp_feat(hb, s, 1.0) if i < t - 1 else hb)
         return f[:, k] + self.out(torch.cat([hf, hb, f[:, k]], 1))
 
@@ -75,8 +76,17 @@ class TraceFusion(nn.Module):
 class MillTrace(nn.Module):
     needs_stats = False
 
-    def __init__(self, in_channels: int = 15, num_classes: int = 3, chs=(16, 24, 32, 64, 128), hid=(16, 32, 64),
-                 slide_max: float = 1.5, dropout: float = 0.1, trace_levels=(2, 3, 4), aligned_full: bool = False):
+    def __init__(
+        self,
+        in_channels: int = 15,
+        num_classes: int = 3,
+        chs=(16, 24, 32, 64, 128),
+        hid=(16, 32, 64),
+        slide_max: float = 1.5,
+        dropout: float = 0.1,
+        trace_levels=(2, 3, 4),
+        aligned_full: bool = False,
+    ):
         super().__init__()
         assert num_classes == 3 and in_channels >= 3
         self.k = (in_channels - 1) // 2
@@ -88,11 +98,21 @@ class MillTrace(nn.Module):
         # slide, forward/backward differences and the future maximum, so the slide field gets a full-resolution signal
         self.aligned_full = aligned_full
         self.full = nn.Sequential(ResBlock(6, c0), ResBlock(c0, c0)) if aligned_full else ResBlock(3, c0)
-        self.e1 = nn.Sequential(nn.Conv2d(1, c1, 3, stride=2, padding=1, bias=False), nn.BatchNorm2d(c1),
-                                nn.ReLU(inplace=True), ResBlock(c1, c1))       # 1/2
+        self.e1 = nn.Sequential(
+            nn.Conv2d(1, c1, 3, stride=2, padding=1, bias=False),
+            nn.BatchNorm2d(c1),
+            nn.ReLU(inplace=True),
+            ResBlock(c1, c1),
+        )  # 1/2
         self.e2, self.e3, self.e4 = ResBlock(c1, c2), ResBlock(c2, c3), ResBlock(c3, c4)
         self.trace_levels = tuple(trace_levels)
-        self.trace = nn.ModuleDict({str(l): TraceFusion(c, h) for l, c, h in zip((2, 3, 4), (c2, c3, c4), hid) if l in trace_levels})
+        self.trace = nn.ModuleDict(
+            {
+                str(l): TraceFusion(c, h)
+                for l, c, h in zip((2, 3, 4), (c2, c3, c4), hid, strict=False)
+                if l in trace_levels
+            }
+        )
         self.d3 = ResBlock(c4 + c3, c3, dropout)
         self.d2 = ResBlock(c3 + c2, c2, dropout)
         self.d1 = ResBlock(c2 + c1, c1)
@@ -102,7 +122,7 @@ class MillTrace(nn.Module):
     def forward(self, x):
         b, t, hh, ww = x.shape
         k = self.k
-        s = self.slide(x)                                                      # (B, 1, H, W) px/slice
+        s = self.slide(x)  # (B, 1, H, W) px/slice
         self.last_slide = s
         f1 = self.e1(x.reshape(b * t, 1, hh, ww))
         f2 = self.e2(F.max_pool2d(f1, 2))
@@ -112,8 +132,8 @@ class MillTrace(nn.Module):
         for lvl, f in ((2, f2), (3, f3), (4, f4)):
             f = f.reshape(b, t, *f.shape[1:])
             if str(lvl) in self.trace:
-                sc = 2 ** lvl
-                sl = F.avg_pool2d(s, sc) / sc                                  # px/slice at this resolution
+                sc = 2**lvl
+                sl = F.avg_pool2d(s, sc) / sc  # px/slice at this resolution
                 feats[lvl] = self.trace[str(lvl)](f, sl)
             else:
                 feats[lvl] = f[:, k]
@@ -124,12 +144,12 @@ class MillTrace(nn.Module):
             y = blk(torch.cat([y, skip], 1))
         y = F.interpolate(y, size=(hh, ww), mode="bilinear", align_corners=False)
         if self.aligned_full:
-            c = x[:, k:k + 1]
-            fut = [warp_feat(x[:, k + d:k + d + 1], s, float(d)) for d in range(1, k + 1)]
-            past = warp_feat(x[:, k - 1:k], s, -1.0)
+            c = x[:, k : k + 1]
+            fut = [warp_feat(x[:, k + d : k + d + 1], s, float(d)) for d in range(1, k + 1)]
+            past = warp_feat(x[:, k - 1 : k], s, -1.0)
             fi = torch.cat([c, past, fut[0], fut[0] - c, c - past, torch.cat(fut, 1).amax(1, keepdim=True) - c], 1)
         else:
-            fi = x[:, k - 1:k + 2]
+            fi = x[:, k - 1 : k + 2]
         y = self.d0(torch.cat([y, self.full(fi)], 1))
         r, u = self.head_roi(y), self.head_pore(y)
         log_in = F.logsigmoid(-r)

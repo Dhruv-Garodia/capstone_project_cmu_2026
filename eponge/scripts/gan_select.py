@@ -5,6 +5,7 @@ held-out validation structures (twin_refiner.py downstream --split val). Writes 
 
     python eponge/scripts/gan_select.py --base runs/twin_refiner_v2 --cand runs/twin_refiner_v3_pristine --stack pristine
 """
+
 import argparse
 import json
 from pathlib import Path
@@ -20,7 +21,9 @@ def gap(run, stack):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--base", required=True); ap.add_argument("--cand", required=True); ap.add_argument("--stack", required=True)
+    ap.add_argument("--base", required=True)
+    ap.add_argument("--cand", required=True)
+    ap.add_argument("--stack", required=True)
     a = ap.parse_args()
     g0, g1 = gap(a.base, a.stack), gap(a.cand, a.stack)
     f = ROOT / a.base / "per_stack.json"
@@ -30,4 +33,6 @@ if __name__ == "__main__":
     else:
         m.pop(a.stack, None)
     f.write_text(json.dumps(m, indent=1))
-    print(f"{a.stack}: validation gap base {g0:+.4f}, candidate {g1:+.4f} -> using {'candidate' if a.stack in m else 'base'}")
+    print(
+        f"{a.stack}: validation gap base {g0:+.4f}, candidate {g1:+.4f} -> using {'candidate' if a.stack in m else 'base'}"
+    )
